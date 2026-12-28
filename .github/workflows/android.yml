@@ -1,0 +1,32 @@
+name: Android checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check bundled dependencies
+        run: |
+          echo "498495120a03b9a6ab5d155f5de3c8f0d986a449153702fb80fc80e134484f17  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+          (cd libs && sha256sum -c SHA256SUMS)
+      - name: Run analysis, radio simulation and local HTTPS tests
+        run: |
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$RUNNER_TEMP/json.jar"
+          echo "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  $RUNNER_TEMP/json.jar" | sha256sum -c -
+          bash tests/run.sh "$RUNNER_TEMP/json.jar"
+      - name: Build an unsigned APK
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          bash tools/build-apk.sh
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 build/standalone/FilterTrack-unsigned.apk

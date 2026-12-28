@@ -1,0 +1,33 @@
+name: "گزارش مشکل · Bug report"
+description: "یک رفتار غیرمنتظره را توضیح بده"
+body:
+  - type: markdown
+    attributes:
+      value: "این گزارش عمومی است. آی‌پی، کد جفت‌سازی، شناسهٔ دکل یا فایل خروجی برنامه را ارسال نکن."
+  - type: input
+    id: device
+    attributes:
+      label: مدل گوشی و نسخه‌های اندروید و فیلترترک
+      placeholder: "Galaxy A55 · Android 15 · FilterTrack 1.3.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: مشکل کجا رخ داد؟
+      options:
+        - تست سایت‌ها
+        - تاریخچه و تحلیل
+        - پایش با تغییر دستی
+        - حالت پرواز خودکار با Shizuku
+        - نصب یا به‌روزرسانی
+        - موارد دیگر
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: مراحل تکرار مشکل
+      description: "چه کار کردی، چه انتظاری داشتی و چه اتفاقی افتاد؟"
+    validations:
+      required: true
