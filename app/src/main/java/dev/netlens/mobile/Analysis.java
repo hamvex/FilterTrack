@@ -176,7 +176,9 @@ final class Analysis {
     List<Span> result = new ArrayList<>();
     Span s = null;
     for (JSONObject r : rows) {
-      if (s == null || !s.newest.optString("session").equals(r.optString("session"))) {
+      if (s == null
+          || r.optString("session").isEmpty()
+          || !s.newest.optString("session").equals(r.optString("session"))) {
         s = new Span(r);
         result.add(s);
       } else s.add(r, f);

@@ -63,7 +63,7 @@ final class Probe {
 
   private JSONObject one(String host, int f, boolean ip) throws JSONException {
     JSONObject p = new JSONObject().put("host", host).put("stage", "DNS");
-    long t = ms();
+    long t = ms(), began = t;
     try {
       InetAddress dst = null;
       JSONArray answers = new JSONArray();
@@ -80,15 +80,15 @@ final class Probe {
         opened.add(raw);
         if (stopped.get()) throw new InterruptedIOException();
         t = ms();
-        raw.connect(new InetSocketAddress(dst, 443), 4000);
+        raw.connect(new InetSocketAddress(dst, 443), 2400);
         p.put("tcpMs", ms() - t)
             .put("local", raw.getLocalAddress().getHostAddress())
             .put("stage", "TLS");
-        raw.setSoTimeout(4500);
+        raw.setSoTimeout(2800);
         t = ms();
         SSLSocketFactory sf = (SSLSocketFactory) SSLSocketFactory.getDefault();
         try (SSLSocket tls = (SSLSocket) sf.createSocket(raw, host, 443, true)) {
-          tls.setSoTimeout(4500);
+          tls.setSoTimeout(2800);
           SSLParameters cfg = tls.getSSLParameters();
           cfg.setEndpointIdentificationAlgorithm("HTTPS");
           cfg.setServerNames(Collections.singletonList(new SNIHostName(host)));
@@ -100,7 +100,7 @@ final class Probe {
           String req =
               "GET / HTTP/1.1\r\nHost: "
                   + host
-                  + "\r\nUser-Agent: FilterTrack/1.3\r\nAccept: */*\r\nConnection: close\r\n\r\n";
+                  + "\r\nUser-Agent: FilterTrack/1.4.6\r\nAccept: */*\r\nConnection: close\r\n\r\n";
           t = ms();
           tls.getOutputStream().write(req.getBytes(StandardCharsets.US_ASCII));
           tls.getOutputStream().flush();
@@ -116,7 +116,59 @@ final class Probe {
     } catch (Exception e) {
       p.put("error", e.getClass().getSimpleName());
     }
-    return p;
+    return p.put("elapsed", ms() - began);
+  }
+
+  JSONObject quick(int f) throws Exception {
+    return quick(f, 4800);
+  }
+
+  JSONObject quick(int f, int timeout) throws Exception {
+    return quick(f, timeout, false);
+  }
+
+  JSONObject quick(int f, int timeout, boolean all) throws Exception {
+    return measure(f, timeout, all, false);
+  }
+
+  JSONObject measure(int f, int timeout, boolean all, boolean lookup) throws Exception {
+    JSONObject row = new JSONObject();
+    long until = ms() + timeout;
+    CompletionService<Integer> done = new ExecutorCompletionService<>(pool);
+    JSONObject[] res = new JSONObject[10];
+    try {
+      for (int i = 0; i < 10; i++) {
+        int j = i;
+        done.submit(
+            () -> {
+              res[j] = one(Analysis.HOSTS[j % 5], j < 5 ? f : 10 - f, false);
+              return j;
+            });
+      }
+      Map<Integer, Future<JSONObject>> echo = new HashMap<>();
+      if (lookup)
+        for (int family : new int[] {4, 6})
+          echo.put(
+              family,
+              pool.submit(
+                  () -> one(family == 4 ? "api.ipify.org" : "api6.ipify.org", family, true)));
+      for (int i = 0; i < 10; i++) {
+        Future<Integer> task = done.poll(Math.max(1, until - ms()), TimeUnit.MILLISECONDS);
+        if (task == null) break;
+        int j = task.get();
+        row.put("p" + (j < 5 ? f : 10 - f) + (j % 5), res[j]);
+        if (!all && Analysis.score(row, f) == 3) break;
+      }
+      for (int family : echo.keySet())
+        if (echo.get(family).isDone())
+          try {
+            row.put("ip" + family, echo.get(family).get().optString("ip"));
+          } catch (Exception ignored) {
+          }
+      return row;
+    } finally {
+      cancel();
+    }
   }
 
   void collect(JSONObject row) throws Exception {

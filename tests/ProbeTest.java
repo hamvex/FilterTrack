@@ -20,8 +20,9 @@ public class ProbeTest {
       threads.execute(
           () -> {
             try {
-              for (int j = 0; j < 12; j++) {
+              for (int j = 0; j < 64; j++) {
                 Socket s = server.accept();
+                boolean full = j >= 32;
                 threads.execute(
                     () -> {
                       try (Socket sock = s) {
@@ -30,7 +31,7 @@ public class ProbeTest {
                         String line = in.readLine(), h = in.readLine();
                         while (!in.readLine().isEmpty()) {}
                         String body = h.contains("api6.") ? "2001:db8::1" : "192.0.2.44";
-                        String code = h.contains("youtube") ? "403 Denied" : "200 OK";
+                        String code = !full && h.contains("youtube") ? "403 Denied" : "200 OK";
                         String data =
                             "HTTP/1.1 "
                                 + code
@@ -51,6 +52,18 @@ public class ProbeTest {
       JSONObject row = new JSONObject();
       try {
         new Probe(new Network(server.getLocalPort())).collect(row);
+        for (int f : new int[] {4, 6})
+          if (Analysis.score(new Probe(new Network(server.getLocalPort())).quick(f, 4800, true), f)
+              != 2) throw new AssertionError();
+        for (int f : new int[] {4, 6})
+          if (Analysis.score(new Probe(new Network(server.getLocalPort())).quick(f, 4800, true), f)
+              != 3) throw new AssertionError();
+        JSONObject measured =
+            new Probe(new Network(server.getLocalPort())).measure(4, 4800, true, true);
+        if (Analysis.score(measured, 4) != 3
+            || Analysis.score(measured, 6) != 3
+            || !measured.getJSONObject("p42").has("elapsed"))
+          throw new AssertionError(measured.toString());
       } finally {
         threads.shutdownNow();
       }
@@ -60,7 +73,7 @@ public class ProbeTest {
           || !row.getString("ip6").contains("2001:db8")
           || row.getJSONObject("p43").getInt("http") != 403)
         throw new AssertionError(row.toString());
-      System.out.println("Loopback IPv4/IPv6 simulation: 12 HTTPS probes passed");
+      System.out.println("Loopback IPv4/IPv6 simulation: 64 HTTPS probes passed");
     }
   }
 }

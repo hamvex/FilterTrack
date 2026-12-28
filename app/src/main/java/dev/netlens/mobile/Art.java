@@ -283,6 +283,11 @@ final class Art {
           c.drawLine(12, 7, 12, 12, p);
           c.drawLine(12, 12, 15, 14, p);
           break;
+        case 13:
+          c.drawCircle(12, 12, 9, p);
+          c.drawLine(12, 11, 12, 16, p);
+          c.drawPoint(12, 7, p);
+          break;
         case 2:
           c.drawLine(4, 20, 4, 13, p);
           c.drawLine(9, 20, 9, 5, p);
@@ -498,46 +503,6 @@ final class Art {
         p.setColor(shade(s));
         c.drawCircle(x(i), y(s), r * d, p);
       }
-    }
-  }
-
-  static class Ring extends View {
-    final int[] counts;
-    final Typeface font;
-    final String caption;
-
-    Ring(Context ctx, int[] data, Typeface face, String label) {
-      super(ctx);
-      counts = data;
-      font = face;
-      caption = label;
-      setContentDescription(label + " موفقیت کامل");
-    }
-
-    protected void onDraw(Canvas c) {
-      int total = 0;
-      for (int n : counts) total += n;
-      float w = Math.min(getWidth(), getHeight()), m = w / 2;
-      Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-      p.setStyle(Paint.Style.STROKE);
-      p.setStrokeWidth(.096f * w);
-      p.setColor(SUB);
-      c.drawCircle(m, m, w * .42f, p);
-      int[] colors = {MINT, AMBER, ROSE};
-      float angle = -90;
-      for (int i = 0; i < 3 && total > 0; i++) {
-        float arc = 360f * counts[i] / total;
-        float gap = arc < 360 ? Math.min(arc * .14f, 4f) : 0;
-        p.setColor(colors[i]);
-        c.drawArc(w * .08f, w * .08f, w * .92f, w * .92f, angle + gap / 2, arc - gap, false, p);
-        angle += arc;
-      }
-      p.setStyle(Paint.Style.FILL);
-      p.setTextAlign(Paint.Align.CENTER);
-      p.setTypeface(font);
-      p.setTextSize(w * .215f);
-      p.setColor(INK);
-      c.drawText(caption, m, w * .58f, p);
     }
   }
 }

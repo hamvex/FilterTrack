@@ -1,0 +1,23 @@
+name: Publish signed 1.4.6
+on:
+  push:
+    branches: [main]
+    paths: ['downloads/FilterTrack-1.4.6.apk']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: echo '8c143fb563542d4874ee52a5d4e423d20f354ae0acbf821dd25770966d98b0e7  downloads/FilterTrack-1.4.6.apk' | sha256sum -c -
+      - name: Publish verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.4.6 downloads/FilterTrack-1.4.6.apk downloads/SHA256SUMS --target "$GITHUB_SHA" --title 'FilterTrack 1.4.6' --notes 'جست‌وجوی خودکار روی سیم‌کارت، پایش وای‌فای، تاریخچهٔ IPv4 و IPv6، خروجی JSON و راهنمای تصویری شیزوکو.
+
+برای نصب روی اندروید ۱۰ به بالا فایل APK رو دریافت کن. حالت پرواز آزمایشی است و هر دو سیم‌کارت رو موقتاً قطع می‌کنه. برای تست عادی به شیزوکو نیازی نیست.'

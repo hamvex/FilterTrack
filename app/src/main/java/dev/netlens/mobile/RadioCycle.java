@@ -13,11 +13,15 @@ final class RadioCycle {
   }
 
   static int run(Radio radio) {
+    return run(radio, 1100);
+  }
+
+  static int run(Radio radio, int duration) {
     if (radio.state() != 0) return FAILED;
     boolean observed = false, restored = false;
     try {
       if (radio.set(true)) {
-        radio.pause(2300);
+        radio.pause(Math.max(800, Math.min(3000, duration)));
         observed = radio.state() == 1;
       }
     } catch (InterruptedException | RuntimeException ignored) {
@@ -26,7 +30,7 @@ final class RadioCycle {
       for (int i = 0; i < 3 && !restored; i++) {
         try {
           radio.set(false);
-          radio.pause(450);
+          radio.pause(200);
           restored = radio.state() == 0;
         } catch (InterruptedException | RuntimeException ignored) {
         }

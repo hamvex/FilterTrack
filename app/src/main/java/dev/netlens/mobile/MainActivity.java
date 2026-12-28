@@ -11,7 +11,6 @@ import android.text.*;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.*;
@@ -28,100 +27,17 @@ public final class MainActivity extends Activity {
       AMBER = 0xffffc572,
       ROSE = 0xffff8589;
   final Handler main = new Handler(Looper.getMainLooper());
-  final ExecutorService workers = Executors.newCachedThreadPool();
+
   Snapshot snap;
-  Store store;
-  SharedPreferences settings;
-  List<JSONObject> rows = new ArrayList<>();
   LinearLayout root, body;
   ScrollView scroll;
-  int page = 0, family = 4, group = 0, limit = 20;
-  boolean visible, auto, callbackSet;
-  String lastSession = "", notice = "";
-  Network running;
-  String startedLink = "", testedLink = "";
   final Search search = new Search(this);
-  TextView searchLabel;
-  Probe job;
-  long began;
-  TextView time;
-  final String[] keys = {"prefix", "radio", "apn"};
-  final String[] labels = {"رنج IP", "نوع شبکه", "APN"};
-  final Runnable tick =
-      new Runnable() {
-        public void run() {
-          if (job == null) return;
-          if (time != null)
-            time.setText("در حال اندازه‌گیری   ·   " + num((Probe.ms() - began) / 1000) + " ثانیه");
-          main.postDelayed(this, 1000);
-        }
-      };
-  final Runnable delayed =
-      () -> {
-        Network n = snap.cm.getActiveNetwork();
-        if (visible
-            && auto
-            && job == null
-            && snap.issue(n).isEmpty()
-            && !snap.fingerprint(n).equals(lastSession)) start(true);
-      };
-  final ConnectivityManager.NetworkCallback cb =
-      new ConnectivityManager.NetworkCallback() {
-        public void onAvailable(Network n) {
-          changed();
-        }
-
-        public void onLost(Network n) {
-          changed();
-        }
-
-        public void onCapabilitiesChanged(Network n, NetworkCapabilities caps) {
-          changed();
-        }
-
-        public void onLinkPropertiesChanged(Network n, LinkProperties lp) {
-          changed();
-        }
-      };
-  String current = "";
-
-  void changed() {
-    if (!visible) return;
-    Network n = snap.cm.getActiveNetwork();
-    String issue = snap.issue(n);
-    String link = snap.fingerprint(n);
-    String identity = link + issue;
-    if (job != null && (!running.equals(n) || !startedLink.equals(link) || !issue.isEmpty())) {
-      lastSession = "";
-      stopJob("اتصال عوض شد. تست ناتمام کنار گذاشته شد.");
-    }
-    if (current.equals(identity)) return;
-    if (!issue.isEmpty() || !testedLink.equals(link)) {
-      if (!testedLink.isEmpty() && notice.startsWith("هر سه سایت روی")) notice = "";
-      testedLink = "";
-    }
-    current = identity;
-    main.removeCallbacks(delayed);
-    arm();
-    if (auto && issue.isEmpty()) main.postDelayed(delayed, 2500);
-    if (page == 0) draw();
-  }
+  boolean visible, air;
 
   public void onCreate(Bundle state) {
     super.onCreate(state);
     fonts();
     snap = new Snapshot(this);
-    settings = getSharedPreferences("prefs", MODE_PRIVATE);
-    store = new Store(this);
-    rows = store.load();
-    if (state != null) {
-      page = state.getInt("page");
-      guideSection = state.getInt("guide");
-      interval = state.getInt("interval");
-      family = state.getInt("family", 4);
-      auto = state.getBoolean("auto");
-      lastSession = state.getString("last", "");
-    }
     root = new LinearLayout(this);
     root.setOrientation(LinearLayout.VERTICAL);
     root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -143,54 +59,6 @@ public final class MainActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     setContentView(root);
     draw();
-  }
-
-  protected void onSaveInstanceState(Bundle b) {
-    super.onSaveInstanceState(b);
-    b.putInt("page", page);
-    b.putInt("guide", guideSection);
-    b.putInt("interval", interval);
-    b.putInt("family", family);
-    b.putBoolean("auto", auto);
-    b.putString("last", lastSession);
-  }
-
-  protected void onStart() {
-    super.onStart();
-    visible = true;
-    rikka.shizuku.Shizuku.addRequestPermissionResultListener(search.permission);
-    current = "";
-    try {
-      snap.cm.registerDefaultNetworkCallback(cb, main);
-      callbackSet = true;
-    } catch (Exception e) {
-      notice = "پایش خودکار در دسترس نیست.";
-      auto = false;
-    }
-    changed();
-  }
-
-  protected void onStop() {
-    visible = false;
-    rikka.shizuku.Shizuku.removeRequestPermissionResultListener(search.permission);
-    search.stop("با خروج از برنامه، پایش متوقف شد.");
-    testedLink = "";
-    if (notice.startsWith("هر سه سایت روی")) notice = "";
-    if (callbackSet) snap.cm.unregisterNetworkCallback(cb);
-    callbackSet = false;
-    main.removeCallbacks(periodic);
-    main.removeCallbacks(delayed);
-    if (job != null) {
-      lastSession = "";
-      stopJob("تست با خروج از برنامه متوقف شد.");
-    }
-    super.onStop();
-  }
-
-  protected void onDestroy() {
-    workers.shutdownNow();
-    store.close();
-    super.onDestroy();
   }
 
   int dp(int n) {
@@ -251,15 +119,6 @@ public final class MainActivity extends Activity {
     v.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
   }
 
-  TextView mono(LinearLayout p, String s, int size, int color) {
-    TextView t = txt(p, s, size, color, false);
-    t.setTypeface(Typeface.MONOSPACE);
-    t.setTextDirection(View.TEXT_DIRECTION_LTR);
-    t.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
-    t.setTextIsSelectable(true);
-    return t;
-  }
-
   TextView btn(LinearLayout p, String title, int color, Runnable run) {
     TextView t = txt(p, title, 14, color == MINT ? BG : INK, true);
     t.setGravity(Gravity.CENTER);
@@ -295,7 +154,6 @@ public final class MainActivity extends Activity {
     Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
   }
 
-  int interval = 0, subPage = 0, historyMode = 0, groupLimit = 15;
   Typeface regular, strong;
 
   void fonts() {
@@ -312,103 +170,6 @@ public final class MainActivity extends Activity {
               .build();
     } catch (Exception ignored) {
     }
-  }
-
-  final Runnable periodic =
-      () -> {
-        if (visible
-            && auto
-            && interval > 0
-            && job == null
-            && snap.issue(snap.cm.getActiveNetwork()).isEmpty()) start(true);
-      };
-
-  void arm() {
-    main.removeCallbacks(periodic);
-    if (visible && auto && interval > 0 && job == null)
-      main.postDelayed(periodic, interval * 60000L);
-  }
-
-  int guideSection = 0, priorPage = 0;
-
-  void draw() {
-    root.removeAllViews();
-    time = null;
-    searchLabel = null;
-    LinearLayout header = box(root, true, 0, 0);
-    header.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-    header.addView(new Art.Icon(this, 4, INK), dp(32), dp(32));
-    TextView h = txt(header, "FilterTrack", 23, INK, true);
-    weighted(h);
-    h.setPadding(dp(7), 0, 0, 0);
-    h.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
-    h.setLetterSpacing(-.035f);
-    LinearLayout tool = box(header, true, 0, 0);
-    tool.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
-    tool.setMinimumHeight(dp(44));
-    tool.setPadding(dp(10), 0, dp(10), 0);
-    tool.addView(new Art.Icon(this, page == 4 ? 12 : 5, MINT), dp(19), dp(19));
-    TextView label = txt(tool, page == 4 ? "بازگشت" : "راهنما", 14, MINT, true);
-    label.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
-    label.setPadding(dp(7), 0, 0, 0);
-    tap(
-        tool,
-        () -> {
-          if (page == 4) navigate(priorPage);
-          else help();
-        });
-    if (search.active || search.pulsing) {
-      LinearLayout panel = box(root, true, 0xff142e40, 8);
-      searchLabel =
-          txt(
-              panel,
-              search.active ? search.label() : "تکرار لغو شد. منتظر خاموش شدن حالت پرواز…",
-              13,
-              BLUE,
-              true);
-      weighted(searchLabel);
-      if (search.active) {
-        TextView end = btn(panel, "توقف", 0xff462635, () -> search.stop("پایش را متوقف کردی."));
-        fixed(end);
-        end.setMinWidth(dp(71));
-        end.setTextColor(ROSE);
-      }
-    }
-    scroll = new ScrollView(this);
-    scroll.setVerticalScrollBarEnabled(false);
-    root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-    body = new LinearLayout(this);
-    body.setOrientation(LinearLayout.VERTICAL);
-    body.setPadding(0, 0, 0, dp(20));
-    scroll.addView(body);
-    rule(root);
-    LinearLayout tabs = box(root, true, 0, 0);
-    tabs.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-    String[] names = {"خانه", "تاریخچه", "تحلیل", "تنظیمات"};
-    for (int i = 0; i < 4; i++) {
-      final int j = i;
-      int color = page == i ? MINT : DIM;
-      LinearLayout col = box(tabs, false, 0, 4);
-      weighted(col);
-      col.setGravity(Gravity.CENTER);
-      if (i == page) col.setBackground(shape(0xff10302f, 16));
-      col.addView(new Art.Icon(this, i, color), dp(22), dp(22));
-      TextView t = txt(col, names[i], 12, color, page == i);
-      t.setGravity(Gravity.CENTER);
-      t.setPadding(0, dp(3), 0, 0);
-      col.setSelected(page == i);
-      tap(col, () -> navigate(j));
-    }
-    if (page == 0) home();
-    else if (page == 1) history();
-    else if (page == 2) compare();
-    else if (page == 3) preferences();
-    else guide();
-  }
-
-  void navigate(int next) {
-    page = next;
-    draw();
   }
 
   void tap(View v, Runnable action) {
@@ -429,1285 +190,1316 @@ public final class MainActivity extends Activity {
     t.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
   }
 
-  TextView link(LinearLayout parent, String text, Runnable action) {
-    TextView t = txt(parent, text, 13, MINT, true);
-    fixed(t);
-    t.setPadding(dp(6), dp(7), dp(6), dp(7));
-    t.setMinHeight(dp(41));
-    tap(t, action);
-    return t;
-  }
-
-  void summaryBar(LinearLayout p, int full, int partial, int none) {
-    LinearLayout r = box(p, true, 0, 0);
-    LinearLayout keys = box(r, false, 0, 0);
-    weighted(keys);
-    int n = full + partial + none;
-    int[] counts = {full, partial, none};
-    int[] shades = {MINT, AMBER, ROSE};
-    String[] titles = {"هر سه سایت", "یک یا دو سایت", "هیچ‌کدام"};
-    for (int i = 0; i < 3; i++) {
-      LinearLayout row = box(keys, true, 0, 0);
-      TextView dot = txt(row, "●  ", 11, shades[i], true);
-      fixed(dot);
-      weighted(txt(row, titles[i], 13, INK, false));
-      fixed(txt(row, num(counts[i]), 14, shades[i], true));
-    }
-    int side = dp(104);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(side, side);
-    lp.setMarginStart(dp(18));
-    r.addView(
-        new Art.Ring(this, counts, strong, n > 0 ? num(Math.round(100.0 * full / n)) + "٪" : "—"),
-        lp);
-  }
-
-  String clock(JSONObject r) {
-    return new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(r.optLong("time")));
-  }
-
-  String elapsed(long ms) {
-    long sec = ms / 1000;
-    if (sec < 60) return num(sec) + " ثانیه";
-    if (sec < 3600) return num(sec / 60) + " دقیقه و " + num(sec % 60) + " ثانیه";
-    return num(sec / 3600) + " ساعت و " + num((sec % 3600) / 60) + " دقیقه";
-  }
-
-  void section(String s) {
-    TextView t = txt(body, s, 19, INK, true);
-    t.setPadding(dp(2), dp(16), dp(2), 0);
-  }
-
-  void pair(LinearLayout parent, String name, String value, int color) {
-    LinearLayout r = box(parent, true, 0, 0);
-    TextView a = txt(r, name, 14, INK, false);
-    weighted(a);
-    TextView b = txt(r, value, 13, color, true);
-    weighted(b);
-    b.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
-  }
-
-  void chip(LinearLayout p, String label, int color) {
-    TextView t = txt(p, label, 12, color, true);
-    t.setGravity(Gravity.CENTER);
-    t.setPadding(dp(7), dp(5), dp(7), dp(5));
-    t.setBackground(shape((color & 0xffffff) | 0x18000000, 9));
-    weighted(t);
-    ((LinearLayout.LayoutParams) t.getLayoutParams()).setMarginStart(dp(5));
-  }
-
-  void familyPicker() {
-    LinearLayout r = box(body, true, CARD, 4);
-    r.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-    for (int f : new int[] {4, 6})
-      btn(
-              r,
-              "IPv" + f,
-              f == family ? SUB : 0,
-              () -> {
-                if (search.active) {
-                  toast("برای تغییر نسخهٔ IP اول پایش را متوقف کن.");
-                  return;
-                }
-                family = f;
-                draw();
-              })
-          .setTextColor(f == family ? INK : DIM);
-  }
-
-  void mode() {
-    if (search.active || search.pulsing || job != null) {
-      toast("ابتدا تست یا پایش را متوقف کن.");
-      return;
-    }
-    String[] items = {
-      "خاموش",
-      "فقط با تغییر اتصال",
-      "تغییر اتصال و هر دقیقه",
-      "تغییر اتصال و هر ۵ دقیقه",
-      "تغییر اتصال و هر ۱۵ دقیقه",
-      "تا موفقیت با تغییر دستی",
-      "حالت پرواز خودکار با Shizuku"
-    };
-    int which = !auto ? 0 : interval == 0 ? 1 : interval == 1 ? 2 : interval == 5 ? 3 : 4;
-    new AlertDialog.Builder(this)
-        .setTitle("پایش هنگام نمایش برنامه")
-        .setSingleChoiceItems(
-            items,
-            which,
-            (d, i) -> {
-              d.dismiss();
-              if (i >= 5) {
-                consent(() -> search.setup(i == 6));
-                return;
-              }
-              if (i == 0) {
-                auto = false;
-                interval = 0;
-                main.removeCallbacks(delayed);
-                arm();
-                draw();
-                return;
-              }
-              consent(
-                  () -> {
-                    if (!callbackSet) {
-                      toast("پایش در دسترس نیست");
-                      return;
-                    }
-                    auto = true;
-                    interval = new int[] {0, 0, 1, 5, 15}[i];
-                    lastSession = "";
-                    current = "";
-                    changed();
-                    arm();
-                    draw();
-                  });
-            })
-        .setNegativeButton("بستن", null)
-        .show();
-  }
-
-  String modeName() {
-    if (search.active) return search.flight ? "حالت پرواز" : "تا موفقیت";
-    return !auto ? "خاموش" : interval == 0 ? "با تغییر اتصال" : "هر " + num(interval) + " دقیقه";
-  }
-
-  String status(JSONObject q) {
-    if (q == null) return "—";
-    if (Analysis.ok(q)) return "پاسخ داد";
-    if (q.has("http")) return "خطای سایت";
-    if (q.optString("error").equals("deadline")) return "ناتمام";
-    if (q.optString("error").equals("no_address")) return "بدون آدرس";
-    return "وصل نشد";
-  }
-
-  String outcome(int s) {
-    return s < 0
-        ? "نتیجه نامشخص"
-        : s == 3
-            ? "۳ سایت پاسخ دادند"
-            : s == 0 ? "بدون پاسخ موفق" : s == 1 ? "۱ سایت پاسخ داد" : "۲ سایت پاسخ دادند";
-  }
-
-  void home() {
-    Network n = snap.cm.getActiveNetwork();
-    String issue = snap.issue(n);
-    JSONObject r = rows.isEmpty() ? null : rows.get(0);
-    boolean same =
-        r != null
-            && n != null
-            && !testedLink.isEmpty()
-            && testedLink.equals(snap.fingerprint(n))
-            && r.optString("session").equals(snap.session(n))
-            && issue.isEmpty();
-    int s = r == null ? -1 : Analysis.score(r, family);
-    LinearLayout hero = box(body, true, 0, 0);
-    hero.setPadding(dp(7), dp(9), dp(15), dp(9));
-    hero.setBackground(new Art.Sky());
-    hero.setMinimumHeight(dp(166));
-    LinearLayout words = box(hero, false, 0, 0);
-    weighted(words);
-    if (job != null) {
-      txt(words, "در حال آزمایش", 21, INK, true);
-      time = txt(words, "لطفاً صبر کن…", 13, 0xffcbebf6, false);
-      txt(words, "اتصال را تغییر نده.", 13, DIM, false);
-    } else if (r == null) {
-      txt(words, "سنجش اینترنت موبایل", 12, MINT, true);
-      txt(words, "کدام سایت‌ها باز می‌شوند؟", 22, INK, true);
-      txt(words, "دسترسی به سه سایت را با دیتای سیم‌کارت بررسی کن.", 13, 0xffc5dae5, false);
-    } else {
-      txt(
-          words,
-          (same ? "تست این اتصال" : "آخرین تست") + "    ·    IPv" + family,
-          12,
-          0xffb5d6e3,
-          false);
-      txt(words, outcome(s), 18, !same ? DIM : s < 0 ? INK : shade(s), true);
-      TextView m =
-          txt(words, r.optString("operator") + "   ·   " + value(r, "radio"), 13, INK, true);
-      m.setTextDirection(View.TEXT_DIRECTION_LTR);
-      String day =
-          new SimpleDateFormat("yyyy/MM/dd", Locale.US).format(new Date(r.optLong("time")));
-      TextView stamp = txt(words, day + "    " + clock(r), 12, 0xffbbd2df, false);
-      stamp.setTextDirection(View.TEXT_DIRECTION_LTR);
-    }
-    int size = dp(getResources().getConfiguration().screenWidthDp < 355 ? 120 : 153);
-    hero.addView(new Art.Earth(this, job != null, same ? s : -1), size, size);
-    if (!issue.isEmpty() && !search.pulsing) txt(body, issue, 14, AMBER, true);
-    if (!same && r != null && issue.isEmpty() && job == null && !search.active)
-      hint(body, "این نتیجه مربوط به تست قبلی است. برای بررسی اتصال فعلی دوباره تست بگیر.");
-    if (!notice.isEmpty())
-      txt(body, notice, 13, notice.startsWith("هر سه سایت روی") ? MINT : AMBER, false);
-    if (!search.active && !search.pulsing) {
-      LinearLayout actions = box(body, true, 0, 0);
-      actions.setPadding(0, dp(6), 0, 0);
-      if (job != null)
-        btn(
-                actions,
-                "توقف تست",
-                SUB,
-                () -> {
-                  stopJob("تست لغو شد.");
-                  arm();
-                  draw();
-                })
-            .setTextColor(ROSE);
-      else if (issue.isEmpty()) {
-        TextView go =
-            btn(
-                actions,
-                r == null ? "شروع تست" : "تست دوباره",
-                MINT,
-                () -> consent(() -> start(false)));
-        go.setTextSize(16);
-        ((LinearLayout.LayoutParams) go.getLayoutParams()).weight = 1.25f;
-      }
-      TextView watch =
-          btn(actions, auto ? "پایش  ·  " + modeName() : "پایش خودکار", SUB, () -> mode());
-      if (auto) {
-        watch.setTextColor(MINT);
-        hint(body, "پایش هنگام نمایش برنامه فعال است و اینترنت مصرف می‌کند.");
-      }
-    }
-    if (job != null && r == null) {
-      hint(
-          body,
-          "اول آدرس سایت‌ها را پیدا می‌کنیم و بعد اتصال امن و پاسخ هر سایت را بررسی می‌کنیم.");
-      return;
-    }
-    if (r == null) {
-      section("قبل از شروع");
-      LinearLayout intro = card();
-      step(
-          intro,
-          1,
-          "دیتای سیم‌کارت را روشن کن",
-          "وای‌فای و VPN را خاموش کن تا نتیجه مربوط به اپراتورت باشد.");
-      rule(intro);
-      step(
-          intro,
-          2,
-          "«شروع تست» را بزن",
-          "برنامه را باز نگه دار. تا پایان تست سیم‌کارت را تغییر نده.");
-      rule(intro);
-      step(
-          intro,
-          3,
-          "نتیجه را بخوان",
-          "پاسخ وب‌سایت‌های تلگرام، یوتیوب و اینستاگرام جداگانه نمایش داده می‌شود.");
-      btn(
-          intro,
-          "راهنمای خواندن نتایج",
-          SUB,
-          () -> {
-            priorPage = 0;
-            guideSection = 1;
-            navigate(4);
-          });
-      return;
-    }
-    LinearLayout head = box(body, true, 0, 0);
-    weighted(txt(head, job != null ? "تست قبلی" : "وضعیت سایت‌ها", 17, INK, true));
-    link(head, "جزئیات تست  ‹", () -> details(r));
-    LinearLayout sites = box(body, false, CARD, 0);
-    sites.setPadding(dp(12), dp(5), dp(12), dp(6));
-    LinearLayout top = box(sites, true, 0, 0);
-    TextView th = txt(top, "وب‌سایت", 12, DIM, false);
-    weighted(th);
-    ((LinearLayout.LayoutParams) th.getLayoutParams()).weight = 1.26f;
-    for (int f : new int[] {4, 6}) {
-      TextView t = txt(top, "IPv" + f, 13, f == family ? MINT : DIM, true);
-      weighted(t);
-      t.setGravity(Gravity.CENTER);
-      t.setMinHeight(dp(40));
-      if (f == family) t.setBackground(shape(0xff163b40, 12));
-      tap(
-          t,
-          () -> {
-            if (search.active) {
-              toast("برای تغییر نسخهٔ IP اول پایش را متوقف کن.");
-              return;
-            }
-            family = f;
-            draw();
-          });
-    }
-    for (int i = 2; i < 5; i++) {
-      if (i > 2) rule(sites);
-      LinearLayout site = box(sites, true, 0, 0);
-      site.setMinimumHeight(dp(47));
-      LinearLayout name = box(site, true, 0, 0);
-      weighted(name);
-      ((LinearLayout.LayoutParams) name.getLayoutParams()).weight = 1.26f;
-      name.addView(new Art.Icon(this, i + 5, INK), dp(23), dp(23));
-      TextView t = txt(name, Analysis.LABEL[i], 13, INK, true);
-      weighted(t);
-      t.setPadding(0, 0, dp(5), 0);
-      for (int f : new int[] {4, 6}) {
-        JSONObject q = r.optJSONObject("p" + f + i);
-        int color = Analysis.ok(q) ? MINT : Analysis.score(r, f) < 0 ? DIM : ROSE;
-        TextView result = txt(site, status(q), 12, color, true);
-        weighted(result);
-        result.setGravity(Gravity.CENTER);
-      }
-      final int target = i;
-      tap(site, () -> explain(r, target));
-    }
-    if (s < 0)
-      hint(
-          body,
-          "تست ناقص بوده یا سایت‌های مرجع پاسخ نداده‌اند. برای نتیجهٔ مطمئن‌تر دوباره تست کن.");
-    else if (s < 3)
-      hint(
-          body, "وصل نشدن به‌تنهایی فیلتر بودن را ثابت نمی‌کند. برای بررسی علت، روی نام سایت بزن.");
-    trace(body, rows);
-    if (rows.size() > 1) delta(body, r, rows.get(1), family);
-  }
-
-  void explain(JSONObject r, int i) {
-    StringBuilder text = new StringBuilder(Analysis.HOSTS[i]);
-    for (int f : new int[] {4, 6}) {
-      JSONObject p = r.optJSONObject("p" + f + i);
-      text.append("\n\nIPv").append(f).append("   ·   ").append(status(p)).append("\n");
-      if (p == null || "deadline".equals(p.optString("error")))
-        text.append("تست در زمان تعیین‌شده کامل نشد.");
-      else if (Analysis.ok(p))
-        text.append("وب‌سایت به درخواست اولیه پاسخ داد. عملکرد خود اپ بررسی نشده است.");
-      else if (Analysis.internal(p))
-        text.append("برای این سایت آدرس خصوصی به دست آمد و اتصال موفق نبود.");
-      else if (p.has("http"))
-        text.append("ارتباط برقرار شد، ولی سایت کد خطای ")
-            .append(p.optInt("http"))
-            .append(" فرستاد.");
-      else
-        switch (p.optString("stage")) {
-          case "DNS":
-            text.append("برای این نوع اتصال آدرس قابل استفاده پیدا نشد.");
-            break;
-          case "TCP":
-            text.append("آدرس پیدا شد، ولی ارتباط با سرور برقرار نشد.");
-            break;
-          case "TLS":
-            text.append("ارتباط اولیه برقرار شد، ولی اتصال امن کامل نشد.");
-            break;
-          default:
-            text.append("پاسخ معتبر وب‌سایت در زمان تعیین‌شده نرسید.");
+  final Runnable refresh = this::draw;
+  final ConnectivityManager.NetworkCallback callback =
+      new ConnectivityManager.NetworkCallback() {
+        public void onAvailable(Network n) {
+          draw();
         }
-    }
-    new AlertDialog.Builder(this)
-        .setTitle(Analysis.LABEL[i])
-        .setMessage(text.toString())
-        .setPositiveButton("بستن", null)
-        .setNeutralButton("جزئیات فنی", (d, w) -> details(r))
-        .show();
-  }
 
-  void trace(LinearLayout parent, List<JSONObject> data) {
-    if (data.isEmpty()) return;
-    LinearLayout v = box(parent, false, CARD, 14);
-    LinearLayout row = box(v, true, 0, 0);
-    weighted(txt(row, "روند دسترسی", 16, INK, true));
-    fixed(txt(row, "IPv" + family, 13, MINT, true));
-    LinearLayout pick = box(v, true, 0, 0);
-    TextView value = txt(pick, "", 13, INK, true);
-    weighted(value);
-    TextView stamp = txt(pick, "", 13, DIM, false);
-    fixed(stamp);
-    java.util.function.IntConsumer browse =
-        index -> {
-          JSONObject r = data.get(index);
-          int score = Analysis.score(r, family);
-          value.setText(score < 0 ? "نامشخص" : num(score) + " از ۳ سایت");
-          value.setTextColor(shade(score));
-          stamp.setText(clock(r));
-        };
-    browse.accept(0);
-    v.addView(new Art.Trace(this, data, family, browse), -1, dp(77));
-    hint(
-        v,
-        Math.min(24, data.size()) == 1
-            ? "اولین تست ثبت شد."
-            : "جدیدترین تست سمت راست است. روی هر نقطه بزن.");
-  }
+        public void onLost(Network n) {
+          draw();
+        }
+      };
 
-  void delta(LinearLayout parent, JSONObject a, JSONObject b, int f) {
-    LinearLayout d = box(parent, false, CARD, 14);
-    title(d, parent == body ? "تغییرات نسبت به تست قبل" : "مقایسهٔ اولین و آخرین تست");
-    for (String[] k :
-        new String[][] {
-          {"اتصال", "session"},
-          {"اپراتور", "operator"},
-          {"آی‌پی عمومی " + f, "ip" + f},
-          {"سرورهای DNS", "dns"}
-        }) pair(d, k[0], Analysis.diff(b.optString(k[1]), a.optString(k[1])), BLUE);
-    pair(d, "سلول‌های ثبت‌شده", Analysis.diff(Analysis.cells(b), Analysis.cells(a)), BLUE);
-    for (int i = 2; i < 5; i++) {
-      JSONObject p = a.optJSONObject("p" + f + i), q = b.optJSONObject("p" + f + i);
-      String status = Analysis.dnsDiff(q, p);
-      pair(d, "DNS " + Analysis.LABEL[i], status, Analysis.internal(p) ? AMBER : DIM);
-    }
-    hint(d, "برای تست‌های قدیمی فقط آدرسی که برای اتصال انتخاب شده مقایسه می‌شود.");
-  }
-
-  void preferences() {
-    section("پایش و حریم خصوصی");
-    LinearLayout c = card();
-    title(c, "زمان‌بندی تست‌ها");
-    btn(c, "پایش  ·  " + modeName(), SUB, () -> mode());
-    hint(c, "تست دوره‌ای از دیتای موبایل استفاده می‌کند. با خروج از برنامه پایش متوقف می‌شود.");
-    LinearLayout extra = card();
-    title(extra, "اطلاعات تکمیلی");
-    hint(
-        extra,
-        "مجوزها اختیاری‌اند. برای ثبت اطلاعات سلول شبکه، اجازهٔ دسترسی به مکان دقیق لازم است."
-            + " شناسهٔ سلول می‌تواند موقعیت تقریبی را نشان دهد.");
-    String apn = settings.getString("apn", "");
-    btn(extra, apn.isEmpty() ? "APN  ·  تشخیص خودکار" : "APN  ·  " + apn, SUB, () -> apn());
-    if (!snap.can(Manifest.permission.READ_PHONE_STATE))
-      btn(
-          extra,
-          "مجوز تلفن برای شبکه و بررسی تماس",
-          SUB,
-          () -> requestPermissions(new String[] {Manifest.permission.READ_PHONE_STATE}, 10));
-    else pair(extra, "مجوز تلفن", "فعال", MINT);
-    if (!snap.can(Manifest.permission.ACCESS_FINE_LOCATION))
-      btn(
-          extra,
-          "مجوز مکان برای سلول‌ها",
-          SUB,
-          () ->
-              requestPermissions(
-                  new String[] {
-                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                    Manifest.permission.ACCESS_FINE_LOCATION
-                  },
-                  11));
-    else pair(extra, "مجوز مکان", "فعال", MINT);
-    btn(
-        extra,
-        "تنظیمات برنامه در اندروید",
-        SUB,
-        () ->
-            startActivity(
-                new Intent(
-                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + getPackageName()))));
-    LinearLayout data = card();
-    title(data, "داده‌های روی گوشی");
-    hint(data, "۵۰۰ تست آخر ذخیره می‌شوند. فایل کامل را عمومی منتشر نکن.");
-    if (!rows.isEmpty()) {
-      btn(data, "خروجی JSON", MINT, () -> exportMenu());
-      btn(
-              data,
-              "پاک کردن تاریخچه",
-              SUB,
-              () ->
-                  new AlertDialog.Builder(this)
-                      .setTitle("همهٔ تست‌ها پاک شوند؟")
-                      .setNegativeButton("لغو", null)
-                      .setPositiveButton(
-                          "پاک کردن",
-                          (dlg, w) -> {
-                            search.stop("پایش متوقف شد.");
-                            testedLink = "";
-                            if (job != null) stopJob("");
-                            auto = false;
-                            arm();
-                            main.removeCallbacks(delayed);
-                            store.clear();
-                            rows.clear();
-                            draw();
-                          })
-                      .show())
-          .setTextColor(ROSE);
-    }
-    btn(body, "راهنمای استفاده", SUB, () -> help());
-    TextView credit = txt(body, "FilterTrack  1.3.0    ·    by Firstham", 13, DIM, false);
-    credit.setGravity(Gravity.CENTER);
-    credit.setPadding(0, dp(18), 0, dp(8));
-  }
-
-  public void onRequestPermissionsResult(int code, String[] p, int[] g) {
-    super.onRequestPermissionsResult(code, p, g);
-    if (code == Search.PHONE) {
-      if (g.length > 0 && g[0] == 0) search.setup(true);
-      else toast("برای تست بدون مجوز تلفن، روش دستی را انتخاب کن.");
+  protected void onStart() {
+    super.onStart();
+    visible = true;
+    Monitor.onStored = this::reload;
+    reload();
+    Monitor.observer = refresh;
+    rikka.shizuku.Shizuku.addRequestPermissionResultListener(search.permission);
+    try {
+      snap.cm.registerDefaultNetworkCallback(callback, main);
+    } catch (Exception ignored) {
     }
     draw();
   }
 
-  void consent(Runnable next) {
-    if (settings.getBoolean("consent", false)) {
-      next.run();
+  protected void onStop() {
+    visible = false;
+    if (Monitor.observer == refresh) {
+      Monitor.observer = null;
+      Monitor.onStored = null;
+    }
+    rikka.shizuku.Shizuku.removeRequestPermissionResultListener(search.permission);
+    try {
+      snap.cm.unregisterNetworkCallback(callback);
+    } catch (Exception ignored) {
+    }
+    super.onStop();
+  }
+
+  void open(String url) {
+    try {
+      startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+    } catch (Exception e) {
+      toast(url);
+    }
+  }
+
+  void choose(boolean flight) {
+    air = flight;
+    if (Build.VERSION.SDK_INT >= 33
+        && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != 0) {
+      requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 33);
       return;
     }
-    new AlertDialog.Builder(this)
-        .setTitle("قبل از شروع تست")
-        .setMessage(
-            "هر تست کمی از حجم اینترنتت را مصرف می‌کند. سایت‌های زیر آی‌پی تو را می‌بینند و اپراتور"
-                + " هم ممکن است متوجه این ارتباط شود.\n\n"
-                + String.join("\n", Analysis.HOSTS)
-                + "\n"
-                + "api.ipify.org\n"
-                + "api6.ipify.org\n\n"
-                + "گزارش‌ها روی گوشی می‌مانند. پایش خودکار فقط هنگام نمایش برنامه انجام می‌شود.")
-        .setNegativeButton("لغو", null)
-        .setPositiveButton(
-            "شروع",
-            (d, w) -> {
-              settings.edit().putBoolean("consent", true).apply();
-              next.run();
-            })
-        .show();
+    if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) {
+      toast("اعلان‌های برنامه را فعال کن.");
+      startActivity(
+          new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+              .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+      return;
+    }
+    search.setup(flight);
   }
 
-  void apn() {
-    EditText e = new EditText(this);
-    e.setSingleLine();
-    e.setText(settings.getString("apn", ""));
-    e.setHint("خالی برای تشخیص خودکار");
-    e.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(64)});
-    new AlertDialog.Builder(this)
-        .setTitle("برچسب دستی برای همهٔ سیم‌کارت‌ها")
-        .setMessage(
-            "این برچسب فقط در گزارش ثبت می‌شود و تنظیمات گوشی را تغییر نمی‌دهد. بعد از تعویض"
-                + " سیم‌کارت آن را بررسی کن.")
-        .setView(e)
-        .setPositiveButton(
-            "ذخیره",
-            (d, w) -> {
-              settings.edit().putString("apn", e.getText().toString().trim()).apply();
-              draw();
-            })
-        .setNegativeButton("لغو", null)
-        .show();
+  public void onRequestPermissionsResult(int code, String[] p, int[] result) {
+    super.onRequestPermissionsResult(code, p, result);
+    if (result.length == 0 || result[0] != 0) {
+      toast("مجوز لازم داده نشد.");
+      return;
+    }
+    if (code == 33) choose(air);
+    if (code == 41) search.setup(true);
   }
 
-  void start(boolean automatic) {
+  void launch(boolean flight) {
+    runTest(flight, false);
+  }
+
+  void runTest(boolean flight, boolean once) {
     Network n = snap.cm.getActiveNetwork();
-    if (job != null || !visible || !snap.issue(n).isEmpty()) {
-      draw();
+    NetworkCapabilities c = snap.cm.getNetworkCapabilities(n);
+    if (!snap.issue(n).isEmpty() || flight && (c == null || !c.hasTransport(0))) {
+      toast(flight ? "وای‌فای و VPN را خاموش و دیتا را روشن کن." : snap.issue(n));
       return;
     }
-    main.removeCallbacks(delayed);
-    main.removeCallbacks(periodic);
-    testedLink = "";
-    final Probe p = new Probe(n);
-    job = p;
-    running = n;
-    lastSession = startedLink = snap.fingerprint(n);
-    notice = "";
-    began = Probe.ms();
-    final String apn = settings.getString("apn", "");
-    if (page == 0) draw();
-    main.post(tick);
-    workers.execute(
-        () -> {
-          try {
-            JSONObject r = snap.take(n, automatic ? "auto" : "manual", apn);
-            p.collect(r);
-            main.post(() -> finishTest(p, n, r));
-          } catch (Exception e) {
-            p.cancel();
-            main.post(() -> finishTest(p, n, null));
-          }
-        });
+    try {
+      startForegroundService(
+          new Intent(this, Monitor.class)
+              .setAction("start")
+              .putExtra("ip", Monitor.family)
+              .putExtra("once", once)
+              .putExtra("air", flight));
+    } catch (Exception e) {
+      toast("شروع پایش ممکن نشد.");
+    }
   }
 
-  void finishTest(Probe p, Network n, JSONObject r) {
-    if (p != job || !visible) return;
-    main.removeCallbacks(tick);
-    job = null;
-    running = null;
-    if (r == null
-        || !startedLink.equals(snap.fingerprint(n))
-        || !n.equals(snap.cm.getActiveNetwork())
-        || !snap.issue(n).isEmpty())
-      notice = "اتصال پایدار نبود یا تست کامل نشد. دوباره امتحان کن.";
-    else
-      try {
-        store.add(r);
-        rows.add(0, r);
-        if (rows.size() > 500) rows.remove(rows.size() - 1);
-        toast("تست ذخیره شد");
-      } catch (Exception e) {
-        notice = "ذخیره نشد. فضای گوشی را بررسی کن.";
-      }
-    if (notice.isEmpty()) {
-      testedLink = startedLink;
-      search.complete(r);
-    } else search.stop(notice);
-    arm();
-    int y = scroll.getScrollY();
-    draw();
-    if (page != 0) scroll.post(() -> scroll.scrollTo(0, y));
-  }
-
-  void stopJob(String msg) {
-    Probe p = job;
-    job = null;
-    running = null;
-    notice = msg;
-    main.removeCallbacks(tick);
-    if (p != null) workers.execute(p::cancel);
-    search.stop(msg);
-  }
-
-  String value(JSONObject r, String k) {
-    String s = r.optString(k);
-    return s.isEmpty() ? "—" : s;
-  }
+  int page = 0, filter = 4, limit = 20;
+  boolean successOnly;
+  List<JSONObject> rows = new ArrayList<>();
 
   static int shade(int score) {
     return score < 0 ? DIM : score == 3 ? MINT : score == 0 ? ROSE : AMBER;
   }
 
-  void history() {
-    List<Analysis.Span> sessions = Analysis.spans(rows, family);
-    LinearLayout intro = box(body, true, 0, 0);
-    weighted(txt(intro, "تاریخچه", 21, INK, true));
-    if (!rows.isEmpty()) link(intro, "خروجی JSON  ‹", this::exportMenu);
-    hint(body, num(rows.size()) + " تست ثبت‌شده در " + num(sessions.size()) + " اتصال");
-    LinearLayout tabs = box(body, true, CARD, 4);
-    btn(
-        tabs,
-        "تست‌ها",
-        historyMode == 0 ? SUB : 0,
+  void reload() {
+    Monitor.records.execute(
         () -> {
-          historyMode = 0;
-          limit = 20;
-          draw();
-        });
-    btn(
-        tabs,
-        "اتصال‌ها",
-        historyMode == 1 ? SUB : 0,
-        () -> {
-          historyMode = 1;
-          limit = 20;
-          draw();
-        });
-    if (rows.isEmpty()) {
-      hint(body, "هنوز تستی ثبت نشده.");
-      return;
-    }
-    if (historyMode == 1) {
-      familyPicker();
-      hint(body, "بازه، فاصلهٔ اولین و آخرین تست ثبت‌شده است. وضعیت بین تست‌ها مشخص نیست.");
-    }
-    int max = historyMode == 1 ? sessions.size() : rows.size();
-    for (int i = 0; i < Math.min(limit, max); i++) {
-      Analysis.Span s = historyMode == 1 ? sessions.get(i) : null;
-      JSONObject r = s != null ? s.newest : rows.get(i);
-      LinearLayout v = card();
-      LinearLayout first = box(v, true, 0, 0);
-      weighted(txt(first, r.optString("operator") + "   " + value(r, "radio"), 15, INK, true));
-      TextView stamp = txt(first, when(r), 12, DIM, false);
-      stamp.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
-      LinearLayout marks = box(v, true, 0, 0);
-      for (int f : new int[] {4, 6}) {
-        int score = Analysis.score(r, f);
-        chip(marks, "IPv" + f + "   ·   " + (score < 0 ? "؟" : num(score) + " از ۳"), shade(score));
-      }
-      if (s == null) {
-        pair(
-            v,
-            Analysis.prefix(r.optString("ip4")).isEmpty()
-                ? "رنج نامشخص"
-                : Analysis.prefix(r.optString("ip4")),
-            (r.optString("trigger").equals("manual") ? "دستی" : "خودکار") + "   ‹",
-            BLUE);
-        tap(v, () -> details(r));
-      } else {
-        pair(v, num(s.count) + " تست", s.count == 1 ? "تک‌نمونه" : elapsed(s.duration()), BLUE);
-        if (s.count > 1)
-          pair(
-              v,
-              "تغییر امتیاز IPv" + family,
-              s.validPairs == 0
-                  ? "نامشخص"
-                  : num(s.changes) + " از " + num(s.validPairs) + " مقایسه",
-              INK);
-        pair(
-            v,
-            "تغییر سلول",
-            s.cellPairs == 0
-                ? "نامشخص"
-                : num(s.cellChanges) + " از " + num(s.cellPairs) + " مقایسه",
-            INK);
-        hint(v, "امتیازها مربوط به آخرین تست این اتصال هستند.");
-        btn(v, "بررسی اتصال", SUB, () -> sessionDetails(s));
-      }
-    }
-    if (max > limit)
-      btn(
-          body,
-          "موارد قدیمی‌تر",
-          SUB,
-          () -> {
-            int y = scroll.getScrollY();
-            limit += 20;
-            draw();
-            scroll.post(() -> scroll.scrollTo(0, y));
-          });
-  }
-
-  void sessionDetails(Analysis.Span s) {
-    int begin = rows.indexOf(s.newest);
-    List<JSONObject> subset = new ArrayList<>(rows.subList(begin, begin + s.count));
-    ScrollView sv = new ScrollView(this);
-    LinearLayout pane = new LinearLayout(this);
-    pane.setOrientation(LinearLayout.VERTICAL);
-    pane.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-    pane.setPadding(dp(14), 0, dp(14), dp(16));
-    sv.addView(pane);
-    sv.setBackgroundColor(BG);
-    title(pane, num(s.count) + " تست  ·  IPv" + family);
-    hint(pane, "شروع نمونه‌ها   " + when(s.oldest));
-    if (s.count > 1) {
-      hint(pane, "پایان نمونه‌ها   " + when(s.newest));
-      trace(pane, subset);
-      delta(pane, s.newest, s.oldest, family);
-    }
-    for (JSONObject r : subset) {
-      int score = Analysis.score(r, family);
-      TextView t =
-          btn(
-              pane,
-              clock(r) + "   ·   " + (score < 0 ? "نامشخص" : num(score) + " سایت از ۳"),
-              SUB,
-              () -> details(r));
-      t.setTextColor(shade(score));
-    }
-    new AlertDialog.Builder(this)
-        .setTitle("تست‌های یک اتصال")
-        .setView(sv)
-        .setPositiveButton("بستن", null)
-        .show();
-  }
-
-  void details(JSONObject r) {
-    ScrollView sc = new ScrollView(this);
-    LinearLayout p = new LinearLayout(this);
-    p.setOrientation(LinearLayout.VERTICAL);
-    p.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-    p.setPadding(dp(18), 0, dp(18), dp(10));
-    sc.addView(p);
-    sc.setBackgroundColor(BG);
-    hint(p, when(r) + "   ·   " + num(r.optLong("durationMs")) + " میلی‌ثانیه");
-    title(p, r.optString("operator") + "   " + value(r, "radio"));
-    for (int f : new int[] {4, 6}) {
-      mono(p, "IPv" + f + "   " + value(r, "ip" + f), 15, MINT);
-      JSONObject echo = r.optJSONObject("echo" + f);
-      if (r.optString("ip" + f).isEmpty() && echo != null)
-        mono(p, "ipify  " + value(echo, "stage") + "  " + value(echo, "error"), 12, DIM);
-      for (int i = 0; i < 5; i++) {
-        JSONObject a = r.optJSONObject("p" + f + i);
-        if (a == null) continue;
-        LinearLayout v = box(p, false, CARD, 10);
-        mono(v, Analysis.HOSTS[i], 14, INK);
-        mono(
-            v,
-            a.has("http")
-                ? "HTTP " + a.optInt("http")
-                : value(a, "stage") + "  " + value(a, "error"),
-            13,
-            Analysis.ok(a) ? MINT : AMBER);
-        mono(
-            v,
-            "DNS "
-                + value(a, "dnsMs")
-                + "   TCP "
-                + value(a, "tcpMs")
-                + "   TLS "
-                + value(a, "tlsMs")
-                + "   HTTP "
-                + value(a, "httpMs")
-                + " ms",
-            12,
-            DIM);
-        if (a.has("remote")) {
-          hint(v, Analysis.internal(a) ? "مقصد انتخاب‌شده خصوصی است" : "مقصد انتخاب‌شده");
-          mono(v, a.optString("remote"), 13, Analysis.internal(a) ? AMBER : DIM);
-          SortedSet<String> more = Analysis.answers(a);
-          more.remove(a.optString("remote"));
-          if (!more.isEmpty()) {
-            hint(v, "سایر آدرس‌های دریافتی");
-            mono(v, String.join("\n", more), 12, DIM);
+          try (Store store = new Store(getApplicationContext())) {
+            List<JSONObject> loaded = store.load();
+            main.post(
+                () -> {
+                  if (visible) {
+                    rows = loaded;
+                    draw();
+                  }
+                });
+          } catch (Exception e) {
+            Monitor.storageError = true;
           }
-        }
-      }
-    }
-    int index = rows.indexOf(r);
-    if (index >= 0 && index + 1 < rows.size()) {
-      LinearLayout diff = box(p, false, CARD, 12);
-      title(diff, "مقایسه با تست قبلی");
-      JSONObject prev = rows.get(index + 1);
-      pair(diff, "اتصال", Analysis.diff(prev.optString("session"), r.optString("session")), BLUE);
-      pair(diff, "سلول‌ها", Analysis.diff(Analysis.cells(prev), Analysis.cells(r)), BLUE);
-      for (int f : new int[] {4, 6})
-        for (int i = 2; i < 5; i++)
-          pair(
-              diff,
-              Analysis.LABEL[i] + "  IPv" + f,
-              Analysis.dnsDiff(prev.optJSONObject("p" + f + i), r.optJSONObject("p" + f + i)),
-              BLUE);
-    }
-    title(p, "مشخصات شبکه");
-    for (String k :
-        new String[] {
-          "interface",
-          "apn",
-          "apnSource",
-          "addresses",
-          "dns",
-          "privateDns",
-          "privateDnsHost",
-          "routes",
-          "registeredCells"
-        }) mono(p, k + "   " + value(r, k).replace("\\/", "/"), 13, INK);
-    new AlertDialog.Builder(this)
-        .setTitle("جزئیات اتصال")
-        .setView(sc)
-        .setPositiveButton("بستن", null)
-        .show();
+        });
   }
 
-  void compare() {
-    section("تحلیل دسترسی");
-    familyPicker();
-    if (rows.isEmpty()) {
-      hint(body, "پس از اولین تست، نتیجه را اینجا می‌بینی.");
+  void go(int i) {
+    page = i;
+    limit = 20;
+    scroll = null;
+    draw();
+  }
+
+  void nav() {
+    rule(root);
+    LinearLayout bar = box(root, true, 0, 0);
+    String[] names = {"خانه", "تاریخچه", "تنظیمات", "درباره"};
+    for (int i = 0; i < 4; i++) {
+      int which = i, col = i == page ? MINT : DIM;
+      LinearLayout v = box(bar, false, i == page ? 0xff10332f : 0, 5);
+      weighted(v);
+      v.setGravity(Gravity.CENTER);
+      v.addView(new Art.Icon(this, new int[] {0, 1, 3, 13}[i], col), dp(22), dp(22));
+      txt(v, names[i], 12, col, true).setGravity(Gravity.CENTER);
+      tap(v, () -> go(which));
+    }
+  }
+
+  String stamp(JSONObject r) {
+    return new SimpleDateFormat("yyyy/MM/dd   HH:mm:ss", Locale.US)
+        .format(new Date(r.optLong("time")));
+  }
+
+  String result(JSONObject r, int ip) {
+    int n = Analysis.score(r, ip);
+    return n < 0 ? "نامشخص" : num(n) + " از ۳";
+  }
+
+  List<JSONObject> data(int ip) {
+    List<JSONObject> out = new ArrayList<>();
+    for (JSONObject r : rows) if (r.optBoolean("dual") || r.optInt("family", ip) == ip) out.add(r);
+    return out;
+  }
+
+  void plot() {
+    int ip = Monitor.family;
+    List<JSONObject> a = data(ip);
+    LinearLayout c = card();
+    title(c, "روند دسترسی   ·   IPv" + ip);
+    if (a.isEmpty()) {
+      hint(c, "بعد از اولین تست، نتیجه اینجا نمایش داده می‌شه.");
       return;
     }
-    LinearLayout tabs = box(body, true, 0, 0);
-    String[] titles = {"اتصال‌ها", "پاسخ DNS", "خطاها"};
-    for (int i = 0; i < 3; i++) {
-      final int j = i;
+    TextView note =
+        txt(
+            c,
+            result(a.get(0), ip) + "    ·    " + stamp(a.get(0)),
+            13,
+            shade(Analysis.score(a.get(0), ip)),
+            false);
+    c.addView(
+        new Art.Trace(
+            this,
+            a,
+            ip,
+            i -> {
+              JSONObject r = a.get(i);
+              note.setText(result(r, ip) + "    ·    " + stamp(r));
+              note.setTextColor(shade(Analysis.score(r, ip)));
+            }),
+        -1,
+        dp(87));
+    hint(c, "جدیدترین تست سمت راسته. برای دیدن نتیجه روی نقطه بزن.");
+  }
+
+  void history() {
+    LinearLayout head = box(body, true, 0, 0);
+    weighted(txt(head, "تاریخچه", 19, INK, true));
+    TextView exp = txt(head, "خروجی JSON  ‹", 14, MINT, true);
+    fixed(exp);
+    exp.setMinHeight(dp(44));
+    tap(
+        exp,
+        () ->
+            new AlertDialog.Builder(this)
+                .setTitle("ذخیرهٔ همهٔ تست‌ها")
+                .setMessage("فایل شامل آی‌پی و اطلاعات شبکه است. قبل از اشتراک‌گذاری بررسیش کن.")
+                .setPositiveButton(
+                    "ذخیره",
+                    (d, i) -> {
+                      try {
+                        startActivityForResult(
+                            new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                                .addCategory(Intent.CATEGORY_OPENABLE)
+                                .setType("application/json")
+                                .putExtra(Intent.EXTRA_TITLE, "FilterTrack.json"),
+                            73);
+                      } catch (Exception e) {
+                        toast("ذخیره در دسترس نیست");
+                      }
+                    })
+                .setNegativeButton("لغو", null)
+                .show());
+    List<Analysis.Span> spans = Analysis.spans(rows, filter);
+    hint(body, num(rows.size()) + " تست ثبت‌شده در " + num(spans.size()) + " اتصال");
+    LinearLayout tabs = box(body, true, CARD, 4);
+    for (boolean g : new boolean[] {false, true})
       btn(
               tabs,
-              titles[i],
-              i == subPage ? SUB : 0,
+              g ? "اتصال‌ها" : "تست‌ها",
+              grouped == g ? SUB : 0,
               () -> {
-                subPage = j;
-                draw();
+                grouped = g;
+                limit = 20;
+                go(1);
               })
-          .setTextColor(i == subPage ? BLUE : DIM);
-    }
-    if (subPage == 1) {
-      LinearLayout top = card();
-      title(top, "آدرس‌های مقصد  ·  IPv" + family);
-      hint(
-          top,
-          "یک سایت می‌تواند چند آدرس داشته باشد. تغییر آدرس یا دریافت آدرس خصوصی به‌تنهایی نشانهٔ"
-              + " قطعی فیلترینگ نیست.");
-      for (int i = 2; i < 5; i++) {
-        LinearLayout v = card();
-        LinearLayout siteTitle = box(v, true, 0, 0);
-        siteTitle.addView(new Art.Icon(this, i + 5, INK), dp(26), dp(26));
-        weighted(txt(siteTitle, "  " + Analysis.LABEL[i], 16, INK, true));
-        int changed = 0, compared = 0, local = 0, known = 0;
-        JSONObject previous = null;
-        for (JSONObject r : rows) {
-          JSONObject a = r.optJSONObject("p" + family + i);
-          if (a != null && a.has("remote")) known++;
-          if (Analysis.internal(a)) local++;
-          String diff = Analysis.dnsDiff(previous, a);
-          if (!diff.equals("نامشخص")) compared++;
-          if (diff.equals("تغییر کرد")) changed++;
-          previous = a;
-        }
-        pair(
-            v,
-            "تغییر پاسخ",
-            compared == 0 ? "نامشخص" : num(changed) + " از " + num(compared) + " مقایسه",
-            BLUE);
-        pair(
-            v,
-            "مقصد خصوصی",
-            known == 0 ? "نامشخص" : num(local) + " از " + num(known) + " تست",
-            local > 0 ? AMBER : INK);
-        hint(v, "پاسخ آخرین تست");
-        JSONObject last = rows.get(0).optJSONObject("p" + family + i);
-        String list = String.join("\n", Analysis.answers(last));
-        mono(v, list.isEmpty() ? "—" : list, 13, Analysis.internal(last) ? AMBER : MINT);
-        if (rows.size() > 1) {
-          hint(v, "پاسخ تست قبل");
-          String prev =
-              String.join("\n", Analysis.answers(rows.get(1).optJSONObject("p" + family + i)));
-          mono(v, prev.isEmpty() ? "—" : prev, 13, DIM);
-        }
+          .setTextColor(grouped == g ? MINT : DIM);
+
+    LinearLayout f = box(body, true, CARD, 4);
+    f.setLayoutDirection(0);
+    for (int ip : new int[] {4, 6})
+      btn(
+              f,
+              "IPv" + ip,
+              ip == filter ? SUB : 0,
+              () -> {
+                filter = ip;
+                go(1);
+              })
+          .setTextColor(ip == filter ? MINT : DIM);
+    List<JSONObject> a = data(filter);
+    int valid = 0, ok = 0;
+    JSONObject last = null;
+    for (JSONObject r : a) {
+      int n = Analysis.score(r, filter);
+      if (n >= 0) valid++;
+      if (n == 3) {
+        ok++;
+        if (last == null) last = r;
       }
-      return;
     }
-    if (subPage == 2) {
-      hint(body, "مرحلهٔ آخر هر درخواست  •  شامل همهٔ تست‌ها، حتی تست‌های تکراری و بدون مرجع موفق");
-      for (int i = 2; i < 5; i++) {
-        LinearLayout v = card();
-        LinearLayout siteTitle = box(v, true, 0, 0);
-        siteTitle.addView(new Art.Icon(this, i + 5, INK), dp(26), dp(26));
-        weighted(txt(siteTitle, "  " + Analysis.LABEL[i], 16, INK, true));
-        int[] n = Analysis.stages(rows, family, i);
-        String[] names = {
-          "موفق", "دریافت آدرس DNS", "اتصال TCP", "اتصال امن TLS", "پاسخ HTTPS", "مهلت یا نامشخص"
-        };
-        int[] colors = {MINT, AMBER, ROSE, 0xffca9dff, 0xff82b9ff, DIM};
-        bar(v, n, colors);
-        for (int k = 0; k < n.length; k++)
-          if (n[k] > 0 || k == 0)
-            pair(v, names[k], num(n[k]) + " از " + num(rows.size()), colors[k]);
-      }
-      hint(
-          body,
-          "این خطاها نشان می‌دهند تست در کدام مرحله متوقف شده است. علت دقیق اختلال ممکن است متفاوت"
-              + " باشد.");
-      return;
-    }
-    List<Analysis.Group> gs = Analysis.groups(rows, keys[group], family);
-    int valid = 0, full = 0, unknown = 0;
-    for (Analysis.Group g : gs) {
-      valid += g.valid();
-      full += g.full;
-      unknown += g.unknown;
-    }
-    LinearLayout c = card();
-    title(c, "سهم موفقیت هر سه سایت");
-    int partial = 0;
-    for (Analysis.Group g : gs) partial += g.partial;
-    summaryBar(c, full, partial, valid - full - partial);
-    txt(c, num(full) + " از " + num(valid) + " اتصال قابل مقایسه", 16, MINT, true);
-    hint(
-        c,
-        "فقط آخرین تست هر اتصال حساب می‌شود. "
-            + num(unknown)
-            + " اتصال نامشخص کنار گذاشته شده است.");
-    int[] t = Analysis.transitions(rows, family);
-    for (int i = 0; i <= 2; i += 2)
-      pair(
-          c,
-          i == 0 ? "آی‌پی ثابت" : "آی‌پی متفاوت",
-          t[i] == 0 ? "دادهٔ ناکافی" : num(t[i + 1]) + " تغییر از " + num(t[i]),
-          BLUE);
-    hint(
-        c,
-        "تغییر یعنی جابه‌جایی بین صفر و سه سایت موفق در دو تست متوالی از یک اپراتور با آی‌پی"
-            + " معلوم.");
-    LinearLayout selector = box(body, true, 0, 0);
+    LinearLayout summary = card();
+    title(summary, "خلاصهٔ تست‌ها");
+    LinearLayout stats = box(summary, true, 0, 0);
+    String[] labels = {"کل تست‌ها", "موفق", "نرخ موفقیت"};
+    String[] vals = {
+      num(a.size()), num(ok), valid == 0 ? "—" : num(Math.round(100f * ok / valid)) + "٪"
+    };
     for (int i = 0; i < 3; i++) {
-      final int j = i;
-      btn(
-          selector,
-          labels[i],
-          group == i ? SUB : 0,
-          () -> {
-            group = j;
-            groupLimit = 15;
-            draw();
-          });
+      LinearLayout v = box(stats, false, 0, 0);
+      weighted(v);
+      txt(v, vals[i], 23, i == 0 ? INK : MINT, true).setGravity(17);
+      txt(v, labels[i], 12, DIM, false).setGravity(17);
     }
-    if (group == 0) hint(body, "گروه‌بندی بر اساس سه بخش اول IPv4 عمومی، حتی برای نتایج IPv6");
-    for (int j = 0; j < Math.min(gs.size(), groupLimit); j++) {
-      Analysis.Group g = gs.get(j);
-      LinearLayout v = card();
-      txt(v, g.name, 15, INK, true);
-      int n = g.valid();
-      if (n > 0) {
-        bar(v, new int[] {g.full, g.partial, g.none}, new int[] {MINT, AMBER, ROSE});
-        pair(
-            v,
-            num(g.full) + " موفق از " + num(n),
-            num(Math.round(g.full * 100f / n)) + "٪ موفقیت",
-            g.full == n ? MINT : g.none == n ? ROSE : AMBER);
-        hint(
-            v,
-            num(g.partial)
-                + " جزئی   ·   "
-                + num(g.none)
-                + " ناموفق"
-                + (n < 3 ? "   ·   نمونهٔ کم" : ""));
-      }
-      if (g.unknown > 0) hint(v, num(g.unknown) + " نامشخص");
-    }
-    if (gs.size() > groupLimit)
+    rule(summary);
+    txt(summary, "آخرین اتصال موفق", 14, INK, true);
+    txt(
+        summary,
+        last == null ? "هنوز ثبت نشده" : last.optString("operator") + "   ·   " + stamp(last),
+        13,
+        last == null ? DIM : MINT,
+        false);
+    LinearLayout select = box(body, true, 0, 0);
+    for (boolean v : new boolean[] {false, true})
       btn(
-          body,
-          "گروه‌های بیشتر",
-          SUB,
-          () -> {
-            int y = scroll.getScrollY();
-            groupLimit += 15;
-            draw();
-            scroll.post(() -> scroll.scrollTo(0, y));
-          });
-    hint(body, "این مقایسه علت تغییر دسترسی را مشخص نمی‌کند.");
-  }
-
-  void bar(LinearLayout v, int[] counts, int[] colors) {
-    LinearLayout line = box(v, true, 0, 0);
-    line.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-    line.setBackground(shape(SUB, 7));
-    line.setClipToOutline(true);
-    for (int i = 0; i < counts.length; i++)
-      if (counts[i] > 0) {
-        View part = new View(this);
-        part.setBackgroundColor(colors[i]);
-        line.addView(part, new LinearLayout.LayoutParams(0, dp(10), counts[i]));
-      }
-  }
-
-  void exportMenu() {
-    new AlertDialog.Builder(this)
-        .setTitle("خروجی گرفتن از تاریخچه")
-        .setMessage(
-            "فایل کم‌جزئیات شامل رنج آی‌پی، نام اپراتور، نوع شبکه و نتیجه‌هاست و کاملاً ناشناس"
-                + " نیست. فایل کامل شامل آدرس‌های دقیق، زمان، DNS، APN و گاهی شناسهٔ سلول است. آن"
-                + " را عمومی منتشر نکن.")
-        .setPositiveButton("کم‌جزئیات", (d, w) -> save(false))
-        .setNeutralButton("کامل", (d, w) -> save(true))
-        .setNegativeButton("لغو", null)
-        .show();
-  }
-
-  void save(boolean full) {
-    Intent i =
-        new Intent(Intent.ACTION_CREATE_DOCUMENT)
-            .setType("application/json")
-            .addCategory(Intent.CATEGORY_OPENABLE);
-    i.putExtra(Intent.EXTRA_TITLE, full ? "FilterTrack-private.json" : "FilterTrack-summary.json");
-    startActivityForResult(i, full ? 21 : 20);
-  }
-
-  protected void onActivityResult(int request, int result, Intent data) {
-    super.onActivityResult(request, result, data);
-    if (result != RESULT_OK
-        || data == null
-        || data.getData() == null
-        || (request != 20 && request != 21)) return;
-    List<JSONObject> copy = new ArrayList<>(rows);
-    workers.execute(
-        () -> {
-          try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
-            out.write(
-                Analysis.export(copy, request == 21).toString().getBytes(StandardCharsets.UTF_8));
-          } catch (Exception e) {
-            main.post(() -> toast("ذخیرهٔ فایل انجام نشد"));
+              select,
+              v ? "فقط موفق‌ها" : "همهٔ تست‌ها",
+              successOnly == v ? SUB : 0,
+              () -> {
+                successOnly = v;
+                go(1);
+              })
+          .setTextColor(successOnly == v ? MINT : DIM);
+    int count = 0, pos = 0;
+    for (Analysis.Span span : spans) {
+      LinearLayout group = null;
+      for (int k = 0; k < span.count; k++) {
+        int index = pos++;
+        JSONObject r = rows.get(index);
+        if (successOnly && Analysis.score(r, filter) != 3) continue;
+        if (!grouped || group == null) {
+          if (++count > limit) {
+            btn(
+                body,
+                "نمایش بیشتر",
+                SUB,
+                () -> {
+                  limit += 20;
+                  draw();
+                });
             return;
           }
-          main.post(() -> toast("فایل JSON ذخیره شد"));
+          if (grouped) {
+            LinearLayout shell = card();
+            TextView h =
+                txt(
+                    shell,
+                    network(span.newest) + "   ·   " + num(span.count) + " تست   ⌄",
+                    15,
+                    MINT,
+                    true);
+            hint(shell, stamp(span.newest) + "   ·   " + num(span.duration() / 1000) + " ثانیه");
+            group = box(shell, false, 0, 0);
+            LinearLayout target = group;
+            group.setVisibility(View.GONE);
+            int first = index - k;
+            List<JSONObject> snapshot = rows;
+            int family = filter;
+            boolean wins = successOnly;
+            tap(
+                shell,
+                () -> {
+                  if (target.getChildCount() == 0)
+                    for (int j = first; j < first + span.count; j++) {
+                      JSONObject x = snapshot.get(j);
+                      if (!wins || Analysis.score(x, family) == 3)
+                        testCard(target, x, j + 1 < snapshot.size() ? snapshot.get(j + 1) : null);
+                    }
+                  target.setVisibility(
+                      target.getVisibility() == View.GONE ? View.VISIBLE : View.GONE);
+                });
+          }
+        }
+        if (!grouped) testCard(body, r, index + 1 < rows.size() ? rows.get(index + 1) : null);
+      }
+    }
+  }
+
+  boolean grouped;
+
+  protected void onActivityResult(int req, int result, Intent data) {
+    super.onActivityResult(req, result, data);
+    if (req != 73 || result != RESULT_OK || data == null || data.getData() == null) return;
+    List<JSONObject> snapshot = rows;
+    Monitor.records.execute(
+        () -> {
+          try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
+            out.write(new JSONArray(snapshot).toString().getBytes("UTF-8"));
+            main.post(() -> toast("فایل ذخیره شد"));
+          } catch (Exception e) {
+            main.post(() -> toast("ذخیره انجام نشد"));
+          }
         });
   }
 
-  void help() {
-    priorPage = page;
-    guideSection = 0;
-    navigate(4);
+  String network(JSONObject r) {
+    return r.optString("operator", "شبکه") + "  " + r.optString("radio");
   }
 
-  void step(LinearLayout p, int i, String title, String text) {
-    LinearLayout r = box(p, true, 0, 0);
-    r.setGravity(Gravity.TOP);
-    r.setPadding(0, dp(7), 0, dp(8));
-    TextView badge = txt(r, num(i), 14, MINT, true);
-    badge.setGravity(Gravity.CENTER);
-    badge.setBackground(shape(0xff18383c, 12));
-    badge.setPadding(0, 0, 0, 0);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(30), dp(30));
-    lp.setMarginEnd(dp(11));
-    lp.topMargin = dp(3);
-    badge.setLayoutParams(lp);
-    LinearLayout copy = box(r, false, 0, 0);
-    weighted(copy);
-    txt(copy, title, 15, INK, true);
-    hint(copy, text);
+  String mode(JSONObject r) {
+    return r.optString("mode", r.optBoolean("air") ? "حالت پرواز" : "روش ثبت نشده");
   }
 
-  void info(LinearLayout p, String h, String text) {
-    txt(p, h, 15, INK, true);
-    TextView t = txt(p, text, 14, DIM, false);
-    t.setLineSpacing(dp(2), 1.08f);
-    t.setPadding(0, dp(2), 0, dp(10));
+  String range(JSONObject r) {
+    String p = Analysis.prefix(r.optString("ip4"));
+    return p.isEmpty() ? "رنج نامشخص" : p;
   }
 
-  void guide() {
-    section("راهنمای FilterTrack");
-    LinearLayout menu = box(body, true, CARD, 4);
-    String[] names = {"شروع", "نتیجه‌ها", "حریم خصوصی"};
-    for (int i = 0; i < 3; i++) {
-      int j = i;
-      TextView b =
-          btn(
-              menu,
-              names[i],
-              j == guideSection ? SUB : 0,
-              () -> {
-                guideSection = j;
-                draw();
-              });
-      b.setTextSize(13);
-      b.setTextColor(j == guideSection ? MINT : DIM);
+  void testCard(LinearLayout parent, JSONObject r, JSONObject prev) {
+    LinearLayout c = box(parent, false, CARD, 12);
+    LinearLayout l = box(c, true, 0, 0);
+    weighted(txt(l, network(r), 15, INK, true));
+    fixed(txt(l, stamp(r), 11, DIM, false));
+    LinearLayout badges = box(c, true, 0, 0);
+    for (int f : new int[] {4, 6}) {
+      int score = Analysis.score(r, f);
+      int color = shade(score);
+      TextView t = txt(badges, "IPv" + f + "    ·    " + result(r, f), 13, color, true);
+      weighted(t);
+      t.setGravity(17);
+      t.setMinHeight(dp(33));
+      t.setBackground(shape(0x18000000 | (color & 0xffffff), 10));
+      ((LinearLayout.LayoutParams) t.getLayoutParams()).setMarginEnd(dp(4));
     }
-    if (guideSection == 0) {
-      LinearLayout top = card();
-      title(top, "این برنامه چه کار می‌کند؟");
+    LinearLayout foot = box(c, true, 0, 0);
+    weighted(txt(foot, range(r), 12, DIM, false));
+    fixed(txt(foot, mode(r) + "   ·   " + r.optLong("durationMs") + " ms  ‹", 12, BLUE, true));
+    tap(c, () -> details(r, prev));
+  }
+
+  String reason(JSONObject q) {
+    if (q == null || "deadline".equals(q.optString("error"))) return "نتیجه ثبت نشد";
+    if (Analysis.ok(q)) return "موفق";
+    if (q.optInt("http") > 0) return "پاسخ HTTP " + q.optInt("http");
+    String err = q.optString("error");
+    if (err.equals("no_address")) return "بدون نشانی برای این نسخه";
+    if (err.contains("Timeout")) return "پایان مهلت " + q.optString("stage");
+    return "خطای " + q.optString("stage", "اتصال");
+  }
+
+  void copyText(String s) {
+    getSystemService(android.content.ClipboardManager.class)
+        .setPrimaryClip(ClipData.newPlainText("FilterTrack", s));
+    toast("کپی شد");
+  }
+
+  void details(JSONObject r, JSONObject prev) {
+    Dialog d = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
+    LinearLayout root = new LinearLayout(this);
+    root.setOrientation(1);
+    root.setLayoutDirection(1);
+    root.setBackgroundColor(BG);
+    root.setPadding(dp(14), dp(35), dp(14), dp(32));
+    LinearLayout bar = box(root, true, 0, 0);
+    weighted(txt(bar, "جزئیات تست", 18, INK, true));
+    TextView x = txt(bar, "بستن  ×", 14, MINT, true);
+    fixed(x);
+    x.setMinHeight(dp(45));
+    tap(x, d::dismiss);
+    ScrollView sv = new ScrollView(this);
+    root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+    LinearLayout page = new LinearLayout(this);
+    page.setOrientation(1);
+    sv.addView(page);
+    LinearLayout c = box(page, false, CARD, 14);
+    title(c, network(r));
+    String info = stamp(r) + "   ·   " + mode(r) + "   ·   " + r.optLong("durationMs") + " ms";
+    if (r.has("attempt"))
+      info += "\nتلاش " + num(r.optLong("attempt")) + "   ·   IPv" + r.optInt("family");
+    if (r.optLong("recovery") > 0)
+      info += "\nاز پایان پرواز تا تست بعدی   " + r.optLong("recovery") + " ms";
+    if (r.has("dbm")) info += "\nقدرت سیگنال   " + r.optInt("dbm") + " dBm";
+    hint(c, info);
+    StringBuilder report = new StringBuilder(network(r) + "\n" + info + "\n");
+    for (int f : new int[] {4, 6}) {
+      String ip = r.optString("ip" + f), old = prev == null ? "" : prev.optString("ip" + f);
+      String line = "IPv" + f + "    " + (ip.isEmpty() ? "ثبت نشده" : ip);
+      TextView t = txt(c, line, 14, ip.isEmpty() ? DIM : MINT, true);
+      report.append(line + "\n");
+      if (!ip.isEmpty()) {
+        tap(t, () -> copyText(ip));
+        if (!old.isEmpty()) {
+          String change = old.equals(ip) ? "بدون تغییر نسبت به تست قبلی" : "تغییر نسبت به تست قبلی";
+          hint(c, change);
+          report.append(change + "\n");
+        }
+        if (f == 4) {
+          hint(c, "رنج تقریبی   " + range(r));
+          report.append(range(r) + "\n");
+        }
+      }
+    }
+    if (!r.optString("ip4").isEmpty() || !r.optString("ip6").isEmpty()) {
+      hint(c, "برای کپی روی آی‌پی بزن.");
+      TextView isp = btn(c, "استعلام ISP و ASN", SUB, () -> {});
+      String addr = r.optString("ip4").isEmpty() ? r.optString("ip6") : r.optString("ip4");
+      tap(
+          isp,
+          () ->
+              new AlertDialog.Builder(this)
+                  .setTitle("استعلام اطلاعات شبکه")
+                  .setMessage("این آی‌پی برای استعلام به ipapi.co فرستاده می‌شه.\n" + addr)
+                  .setPositiveButton("ادامه", (z, i) -> lookup(addr, isp, report))
+                  .setNegativeButton("لغو", null)
+                  .show());
+    }
+    LinearLayout sites = box(page, false, CARD, 13);
+    title(sites, "وضعیت سایت‌ها");
+    StringBuilder tech =
+        new StringBuilder(
+            "DNS    "
+                + r.optString("dnsText", "—")
+                + "\nPrivate DNS    "
+                + r.optString("private", "—")
+                + "\n");
+    for (int i : new int[] {2, 3, 4, 0, 1}) {
+      rule(sites);
+      String name = i < 2 ? Analysis.HOSTS[i] : Analysis.LABEL[i];
+      txt(sites, name, 15, INK, true);
+      report.append(name + "\n");
+      for (int f : new int[] {4, 6}) {
+        JSONObject q = r.optJSONObject("p" + f + i);
+        String line =
+            "IPv"
+                + f
+                + "   ·   "
+                + reason(q)
+                + (q != null && q.has("elapsed") ? "    " + q.optLong("elapsed") + " ms" : "");
+        txt(
+            sites,
+            line,
+            13,
+            Analysis.ok(q)
+                ? MINT
+                : q == null || "deadline".equals(q.optString("error")) ? DIM : ROSE,
+            false);
+        report.append(line + "\n");
+        if (q == null) continue;
+        tech.append("\n" + name + "   IPv" + f + "\n");
+        for (String k : new String[] {"dnsMs", "tcpMs", "tlsMs", "httpMs"})
+          if (q.has(k))
+            tech.append(k.replace("Ms", "").toUpperCase(Locale.US) + " " + q.optLong(k) + " ms   ");
+        tech.append(
+            "\n"
+                + q.optString("tls")
+                + "  "
+                + q.optString("http")
+                + "  "
+                + q.optString("error")
+                + "\n");
+      }
+    }
+    TextView toggle = btn(page, "جزئیات فنی  ⌄", SUB, () -> {});
+    TextView raw = txt(page, tech.toString(), 13, DIM, false);
+    raw.setVisibility(View.GONE);
+    raw.setTextDirection(3);
+    raw.setGravity(Gravity.LEFT);
+    tap(
+        toggle,
+        () -> raw.setVisibility(raw.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+    hint(page, "گزارش شامل آی‌پی و اطلاعات شبکه است.");
+    LinearLayout actions = box(page, true, 0, 0);
+    btn(actions, "کپی گزارش", SUB, () -> copyText(report.toString() + tech));
+    btn(
+        actions,
+        "اشتراک‌گذاری",
+        MINT,
+        () ->
+            startActivity(
+                Intent.createChooser(
+                    new Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, report.toString() + tech),
+                    "گزارش تست")));
+    d.setContentView(root);
+    d.show();
+  }
+
+  void lookup(String ip, TextView view, StringBuilder report) {
+    if (!ip.matches("[a-fA-F0-9.:]{3,45}")) return;
+    view.setEnabled(false);
+    view.setText("در حال بررسی…");
+    new Thread(
+            () -> {
+              java.net.HttpURLConnection conn = null;
+              try {
+                conn =
+                    (java.net.HttpURLConnection)
+                        new java.net.URL("https://ipapi.co/" + ip + "/json/").openConnection();
+                conn.setConnectTimeout(4000);
+                conn.setReadTimeout(4000);
+                conn.setInstanceFollowRedirects(false);
+                try (BufferedReader in =
+                    new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
+                  StringBuilder b = new StringBuilder();
+                  String line;
+                  while ((line = in.readLine()) != null && b.length() < 16384) b.append(line);
+                  JSONObject data = new JSONObject(b.toString());
+                  String label = data.getString("org") + " · " + data.getString("asn");
+                  main.post(
+                      () -> {
+                        view.setText(label);
+                        report.append(label + "\n");
+                      });
+                }
+              } catch (Exception e) {
+                main.post(
+                    () -> {
+                      view.setText("استعلام ناموفق · تلاش دوباره");
+                      view.setEnabled(true);
+                    });
+              } finally {
+                if (conn != null) conn.disconnect();
+              }
+            })
+        .start();
+  }
+
+  void choice(LinearLayout c, String key, String name, int def, int... opts) {
+    SharedPreferences prefs = getSharedPreferences("timing", 0);
+    int v = prefs.getInt(key, def);
+    String[] labels = new String[opts.length];
+    int selected = 0;
+    for (int i = 0; i < opts.length; i++) {
+      labels[i] = num(opts[i]) + " میلی‌ثانیه";
+      if (opts[i] == v) selected = i;
+    }
+    int index = selected;
+    LinearLayout line = box(c, true, 0, 4);
+    line.setMinimumHeight(dp(50));
+    weighted(txt(line, name, 14, INK, false));
+    fixed(txt(line, labels[index], 13, MINT, true));
+    tap(
+        line,
+        () ->
+            new AlertDialog.Builder(this)
+                .setTitle(name)
+                .setSingleChoiceItems(
+                    labels,
+                    index,
+                    (d, i) -> {
+                      prefs.edit().putInt(key, opts[i]).apply();
+                      d.dismiss();
+                      draw();
+                    })
+                .show());
+  }
+
+  void settings() {
+    LinearLayout c = card();
+    title(c, "زمان‌بندی جست‌وجو");
+    choice(c, "timeout", "مهلت هر تست", 4800, 3000, 4800, 6500, 9000);
+    rule(c);
+    choice(c, "pause", "فاصلهٔ تلاش‌ها", 1500, 1000, 1500, 2500, 5000, 10000);
+    rule(c);
+    choice(c, "flight", "مدت حالت پرواز", 1100, 800, 1100, 1500, 2000, 3000);
+    hint(c, "زمان برگشت آنتن جداست. مهلت کوتاه ممکنه نتیجهٔ نامشخص بده.");
+    btn(
+        c,
+        "بازگشت به زمان‌های پیش‌فرض",
+        SUB,
+        () -> {
+          getSharedPreferences("timing", 0).edit().clear().apply();
+          draw();
+        });
+    LinearLayout sound = card();
+    title(sound, "هشدار موفقیت");
+    hint(sound, "صدا و لرزش را از تنظیمات اعلان گوشی تنظیم کن.");
+    btn(
+        sound,
+        "تنظیم صدا و لرزش",
+        SUB,
+        () -> {
+          Intent i =
+              new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                  .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
+          if (getSystemService(NotificationManager.class).getNotificationChannel("found") != null)
+            i.setAction(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, "found");
+          startActivity(i);
+        });
+    LinearLayout db = card();
+    title(db, "تاریخچه");
+    hint(
+        db,
+        "۵۰۰ تست آخر روی گوشی می‌مونن. برای ثبت آی‌پی عمومی، هم‌زمان با هر تست از ipify استفاده"
+            + " می‌شه.");
+    SharedPreferences options = getSharedPreferences("timing", 0);
+    boolean capture = options.getInt("publicIp", 1) == 1;
+    btn(
+        db,
+        "ثبت آی‌پی عمومی   ·   " + (capture ? "روشن" : "خاموش"),
+        SUB,
+        () -> {
+          options.edit().putInt("publicIp", capture ? 0 : 1).apply();
+          draw();
+        });
+    btn(
+            db,
+            "پاک کردن تاریخچه",
+            SUB,
+            () ->
+                new AlertDialog.Builder(this)
+                    .setTitle("همهٔ تست‌های ذخیره‌شده حذف بشن؟")
+                    .setNegativeButton("لغو", null)
+                    .setPositiveButton(
+                        "حذف",
+                        (d, w) ->
+                            Monitor.records.execute(
+                                () -> {
+                                  try (Store st = new Store(getApplicationContext())) {
+                                    st.clear();
+                                    main.post(this::reload);
+                                  } catch (Exception ex) {
+                                    main.post(() -> toast("حذف انجام نشد"));
+                                  }
+                                }))
+                    .show())
+        .setTextColor(ROSE);
+  }
+
+  void draw() {
+    if (root == null) return;
+    int offset = scroll == null ? 0 : scroll.getScrollY();
+    root.removeAllViews();
+    LinearLayout header = box(root, true, 0, 0);
+    header.setLayoutDirection(0);
+    header.addView(new Art.Icon(this, 4, INK), dp(34), dp(34));
+    TextView name = txt(header, " FilterTrack", 23, INK, true);
+    weighted(name);
+    name.setGravity(Gravity.LEFT);
+    TextView help = txt(header, "راهنما", 15, MINT, true);
+    fixed(help);
+    help.setMinHeight(dp(44));
+    tap(help, this::helpPage);
+    scroll = new ScrollView(this);
+    root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    body = new LinearLayout(this);
+    body.setOrientation(1);
+    scroll.addView(body);
+    nav();
+    ScrollView cur = scroll;
+    cur.post(() -> cur.scrollTo(0, offset));
+    if (Monitor.storageError) hint(body, "ذخیره یا خواندن تاریخچه انجام نشد.");
+    if (page == 1) {
+      history();
+      return;
+    }
+    if (page == 2) {
+      settings();
+      return;
+    }
+    if (page == 3) {
+      about();
+      return;
+    }
+    Monitor m = Monitor.live;
+    boolean live = m != null;
+    Network n = snap.cm.getActiveNetwork();
+    String issue = snap.issue(n);
+    boolean same =
+        Monitor.row != null && issue.isEmpty() && Monitor.link.equals(snap.fingerprint(n));
+    int score = same ? Analysis.score(Monitor.row, Monitor.family) : -1;
+    LinearLayout hero = box(body, true, 0, 9);
+    hero.setBackground(new Art.Sky());
+    LinearLayout words = box(hero, false, 0, 4);
+    weighted(words);
+    txt(words, "IPv" + Monitor.family + "   •   " + num(Monitor.tries) + " تلاش", 13, BLUE, true);
+    txt(
+        words,
+        live
+            ? "در حال تست"
+            : same
+                ? (score == 3
+                    ? "اتصال موفق"
+                    : score < 0 ? "نتیجه نامشخص" : num(score) + " از ۳ سایت")
+                : "آمادهٔ تست",
+        18,
+        live || !same ? INK : shade(score),
+        true);
+    String network = "بدون شبکه";
+    NetworkCapabilities cap = snap.cm.getNetworkCapabilities(n);
+    if (cap != null) {
+      network = cap.hasTransport(1) ? "Wi-Fi" : "سیم‌کارت";
+      if (cap.hasTransport(0))
+        try {
+          android.telephony.TelephonyManager tm =
+              getSystemService(android.telephony.TelephonyManager.class)
+                  .createForSubscriptionId(
+                      android.telephony.SubscriptionManager.getDefaultDataSubscriptionId());
+          String op = tm.getNetworkOperatorName();
+          if (!op.isEmpty()) network = op;
+          int t = tm.getDataNetworkType();
+          network += t == 13 ? "  •  LTE" : t == 20 ? "  •  5G" : "";
+        } catch (RuntimeException ignored) {
+        }
+    }
+    txt(words, network, 13, INK, true);
+    if (live || !same) txt(words, Monitor.status, 12, DIM, false);
+    else
       txt(
-          top,
-          "فیلترترک بررسی می‌کند که وب‌سایت‌های تلگرام، یوتیوب و اینستاگرام با اینترنت سیم‌کارتت"
-              + " پاسخ می‌دهند یا نه. نتیجه را ذخیره می‌کند تا بتوانی وضعیت اینترنت را در زمان‌های"
-              + " مختلف مقایسه کنی.",
-          14,
+          words,
+          new java.text.SimpleDateFormat("yyyy/MM/dd   HH:mm:ss", Locale.US)
+              .format(new Date(Monitor.tested)),
+          12,
           DIM,
           false);
-      hint(
-          top,
-          "برنامه VPN نیست. فقط اگر خودت حالت پرواز خودکار را انتخاب و تأیید کنی، اتصال گوشی را"
-              + " موقتاً قطع می‌کند.");
-      LinearLayout steps = card();
-      step(
-          steps,
-          1,
-          "اینترنت موبایل را آماده کن",
-          "وای‌فای و VPN را خاموش و دیتای سیم‌کارت موردنظر را روشن کن. برای تست معمولی نیازی به"
-              + " مجوز مکان یا تلفن نداری.");
-      rule(steps);
-      step(
-          steps,
-          2,
-          "از خانه تست بگیر",
-          "دکمهٔ تست را بزن و تا پایان، برنامه را باز نگه دار. هر تست کمی از حجم اینترنتت را مصرف"
-              + " می‌کند.");
-      rule(steps);
-      step(
-          steps,
-          3,
-          "پاسخ هر سایت را ببین",
-          "روی ردیف هر سایت بزن تا توضیح سادهٔ نتیجه را ببینی. با لمس عنوان IPv4 یا IPv6، نتیجهٔ"
-              + " بالای صفحه و نمودار عوض می‌شوند.");
-      rule(steps);
-      step(
-          steps,
-          4,
-          "تغییرات را دنبال کن",
-          "در «تاریخچه» می‌توانی تست‌های یک اتصال را کنار هم ببینی. برای تکرار خودکار، از صفحهٔ"
-              + " خانه «پایش خودکار» را بزن. تا وقتی برنامه روی صفحه است تست‌ها تکرار می‌شوند.");
-      LinearLayout until = card();
-      title(until, "چطور تا اولین موفقیت تست بگیرم؟");
-      step(
-          until,
-          1,
-          "اول نسخهٔ IP را انتخاب کن",
-          "در خانه بالای جدول روی IPv4 یا IPv6 بزن. اگر مطمئن نیستی، IPv4 را انتخاب کن. بعد «پایش"
-              + " خودکار» را بزن.");
-      step(
-          until,
-          2,
-          "روش دستی",
-          "«تا موفقیت با تغییر دستی» را بزن. بعد از تست، اگر هر سه سایت پاسخ ندادند، پنل سریع را"
-              + " پایین بکش و حالت پرواز را روشن و خاموش کن. با برگشت دیتا، تست بعدی خودکار شروع"
-              + " می‌شود.");
-      step(
-          until,
-          3,
-          "روش خودکار",
-          "Shizuku را راه‌اندازی کن و در فیلترترک «حالت پرواز خودکار» را بزن. اجازهٔ Shizuku برای"
-              + " تغییر حالت پرواز و اجازهٔ تلفن برای بررسی تماس است. پس از تأیید، برنامه تا ۱۰ بار"
-              + " حالت پرواز را روشن و خاموش می‌کند. ممکن است تماس یا پیامکی را از دست بدهی.");
-      hint(
-          until,
-          "با پاسخ هر سه سایت، تکرار قطع می‌شود و اتصال باقی می‌ماند. دکمهٔ «توقف» یا خروج از"
-              + " برنامه هم جلوی تکرار را می‌گیرد. اگر حالت پرواز خاموش نشد، آن را از پنل سریع"
-              + " خاموش کن.");
-      btn(body, "رفتن به خانه", MINT, () -> navigate(0));
-    } else if (guideSection == 1) {
-      LinearLayout c = card();
-      title(c, "رنگ‌ها چه معنایی دارند؟");
-      hint(
-          c,
-          "کرهٔ خاکستری یعنی برای این اتصال نتیجهٔ معتبر نداریم. هنگام تست آبی است. با صفر پاسخ"
-              + " قرمز و با یک یا دو پاسخ نارنجی می‌شود. فقط وقتی هر سه سایت در همین تست پاسخ"
-              + " بدهند، کره فیروزه‌ای و روشن می‌شود.");
-      String[] titles = {
-        "۳ سایت پاسخ دادند",
-        "یک یا ۲ سایت پاسخ دادند",
-        "هیچ سایتی پاسخ موفق نداد",
-        "نتیجه نامشخص است"
-      };
-      int[] colors = {MINT, AMBER, ROSE, DIM};
-      for (int i = 0; i < 4; i++) txt(c, "●   " + titles[i], 14, colors[i], true);
-      hint(
-          c,
-          "رنگ‌ها برای هر نوع اتصال جدا هستند. خاکستری یعنی تست ناقص بوده یا سایت‌های مرجع هم پاسخ"
-              + " نداده‌اند.");
-      LinearLayout x = card();
-      info(
-          x,
-          "چرا دو ستون داریم؟",
-          "IPv4 و IPv6 دو روش آدرس‌دهی در اینترنت هستند. ممکن است اپراتورت فقط یکی را پشتیبانی کند."
-              + " اگر یک ستون موفق بود، سایت از همان مسیر پاسخ داده است.");
-      info(
-          x,
-          "آیا «وصل نشد» یعنی فیلتر است؟",
-          "به‌تنهایی خیر. ضعف اینترنت، اختلال سایت یا محدودیت شبکه هم می‌تواند همین نتیجه را بدهد."
-              + " برنامه برای مقایسه example.com و ویکی‌پدیا را هم آزمایش می‌کند.");
-      info(
-          x,
-          "چرا سایت پاسخ می‌دهد ولی اپ باز نمی‌شود؟",
-          "فیلترترک فقط پاسخ اولیهٔ وب‌سایت را بررسی می‌کند. پخش فیلم، ورود به حساب و پیام‌رسانی"
-              + " ممکن است به سرورهای دیگری وابسته باشند.");
-      info(
-          x,
-          "تست و اتصال چه فرقی دارند؟",
-          "هر بار بررسی یک تست است. تا وقتی اندروید همان شبکه را گزارش می‌کند، چند تست می‌توانند"
-              + " مربوط به یک اتصال باشند. در آمار رنج‌ها فقط آخرین تست هر اتصال شمرده می‌شود.");
-      info(
-          x,
-          "آی‌پی و رنج یعنی چه؟",
-          "آی‌پی عمومی آدرسی است که یک سرویس اینترنتی از اتصال تو می‌بیند. برای مقایسه، آدرس‌های"
-              + " IPv4 با سه بخش اول یکسان در یک گروه قرار می‌گیرند. این شباهت علت دسترسی را ثابت"
-              + " نمی‌کند.");
-      LinearLayout t = card();
-      title(t, "از آدرس تا پاسخ سایت");
-      step(t, 1, "DNS", "گوشی آدرس سایت را پیدا می‌کند.");
-      step(t, 2, "TCP", "گوشی تلاش می‌کند با سرور ارتباط بگیرد.");
-      step(t, 3, "TLS", "گوشی و سرور یک ارتباط امن برقرار می‌کنند.");
-      step(
-          t,
-          4,
-          "HTTPS",
-          "وب‌سایت یک کد پاسخ می‌فرستد. کدهای ۲۰۰ تا ۳۹۹ در این برنامه موفق حساب می‌شوند.");
+    int size = dp(getResources().getConfiguration().screenWidthDp < 355 ? 108 : 143);
+    hero.addView(new Art.Earth(this, live, score), size, size);
+    if (!issue.isEmpty() && !live) txt(body, issue, 14, AMBER, false);
+    if (live) {
+      btn(
+              body,
+              "توقف جست‌وجو",
+              0xff492732,
+              () -> {
+                if (Monitor.live == m && m.active) m.finish("جست‌وجو متوقف شد", false);
+              })
+          .setTextColor(ROSE);
     } else {
-      LinearLayout x = card();
-      info(
-          x,
-          "چه کسی تست‌ها را می‌بیند؟",
-          "درخواست مستقیم به سه سایت، دو سایت مرجع و سرویس ipify فرستاده می‌شود. این سرویس‌ها آی‌پی"
-              + " تو را می‌بینند و اپراتور هم ممکن است متوجه ارتباط شود. گزارش برای سازنده ارسال"
-              + " نمی‌شود.");
-      info(
-          x,
-          "چه چیزهایی ذخیره می‌شود؟",
-          "۵۰۰ تست آخر روی گوشی می‌مانند. برای گرفتن فایل از «تاریخچه» و برای حذف داده‌ها از"
-              + " «تنظیمات» استفاده کن. حذف تاریخچه فایل‌هایی را که قبلاً ذخیره کرده‌ای پاک"
-              + " نمی‌کند.");
-      info(
-          x,
-          "چرا مجوز مکان و تلفن می‌خواهد؟",
-          "اندروید برای نمایش اطلاعات سلول‌های موبایل به مجوز مکان و برای بعضی اطلاعات شبکه به مجوز"
-              + " تلفن نیاز دارد. تست عادی بدون این مجوزها هم کار می‌کند. فقط برای حالت پرواز"
-              + " خودکار، مجوز تلفن برای بررسی تماس لازم است. شناسهٔ سلول می‌تواند موقعیت تقریبی را"
-              + " نشان بدهد.");
-      info(
-          x,
-          "کدام فایل را به اشتراک بگذارم؟",
-          "گزارش کامل شامل زمان دقیق، آی‌پی، DNS و گاهی شناسهٔ سلول است. آن را عمومی منتشر نکن."
-              + " گزارش کم‌جزئیات هم نام اپراتور و رنج آی‌پی را دارد. پیش از ارسال، فایل را بررسی"
-              + " کن.");
+      LinearLayout actions = box(body, true, 0, 0);
+      btn(actions, "تست اتصال", MINT, () -> runTest(false, true));
+      btn(
+          actions,
+          "جست‌وجوی خودکار",
+          SUB,
+          () ->
+              new AlertDialog.Builder(this)
+                  .setTitle("جست‌وجو روی IPv" + Monitor.family)
+                  .setItems(
+                      new String[] {
+                        "پایش پیوسته بدون تغییر شبکه",
+                        "حالت پرواز خودکار با Shizuku",
+                        "آموزش تصویری شیزوکو"
+                      },
+                      (d, i) -> {
+                        if (i == 2) guide(0);
+                        else choose(i == 1);
+                      })
+                  .show());
     }
+    LinearLayout head = box(body, true, 0, 0);
+    weighted(txt(head, "وضعیت سایت‌ها", 16, INK, true));
+    TextView detail = txt(head, "جزئیات تست  ‹", 13, MINT, true);
+    fixed(detail);
+    detail.setMinHeight(dp(42));
+    tap(
+        detail,
+        () -> {
+          if (!same) {
+            toast("اول تست اتصال رو بزن.");
+            return;
+          }
+          StringBuilder t = new StringBuilder();
+          for (int f : new int[] {4, 6}) {
+            t.append("IPv" + f + "\n");
+            for (int i = 0; i < 5; i++) {
+              JSONObject q = Monitor.row.optJSONObject("p" + f + i);
+              t.append(
+                  Analysis.LABEL[i]
+                      + "   ·   "
+                      + (q == null
+                          ? "بی‌نتیجه"
+                          : q.optInt("http") > 0 ? "HTTP " + q.optInt("http") : "بدون پاسخ")
+                      + "\n");
+            }
+            t.append("\n");
+          }
+          new AlertDialog.Builder(this)
+              .setTitle("جزئیات تست")
+              .setMessage(t.toString())
+              .setPositiveButton("بستن", null)
+              .show();
+        });
+    LinearLayout list = box(body, false, CARD, 9);
+    LinearLayout pick = box(list, true, 0, 0);
+    weighted(txt(pick, "وب‌سایت", 12, DIM, false));
+    for (int ip : new int[] {4, 6})
+      btn(
+              pick,
+              "IPv" + ip,
+              ip == Monitor.family ? 0xff153b40 : 0,
+              () -> {
+                if (Monitor.live != null) {
+                  toast("تا پایان تست صبر کن.");
+                  return;
+                }
+                Monitor.family = ip;
+                draw();
+              })
+          .setTextColor(ip == Monitor.family ? MINT : DIM);
+    for (int i = 2; i < 5; i++) {
+      if (i > 2) rule(list);
+      LinearLayout line = box(list, true, 0, 1);
+      LinearLayout label = box(line, true, 0, 0);
+      weighted(label);
+      label.addView(new Art.Icon(this, i + 5, INK), dp(20), dp(20));
+      weighted(txt(label, " " + Analysis.LABEL[i], 13, INK, true));
+      for (int f : new int[] {4, 6}) {
+        JSONObject q = same ? Monitor.row.optJSONObject("p" + f + i) : null;
+        TextView cell =
+            txt(
+                line,
+                q == null ? "—" : Analysis.ok(q) ? "پاسخ داد" : "وصل نشد",
+                13,
+                q == null ? DIM : Analysis.ok(q) ? MINT : ROSE,
+                true);
+        weighted(cell);
+        cell.setGravity(Gravity.CENTER);
+        cell.setMinHeight(dp(38));
+      }
+    }
+    plot();
   }
 
-  @Override
-  public void onBackPressed() {
-    if (page == 4) navigate(priorPage);
-    else if (page != 0) navigate(0);
-    else super.onBackPressed();
+  void about() {
+    LinearLayout top = card();
+    title(top, "FilterTrack   ·   1.4.6");
+    hint(
+        top,
+        "ساخته شده توسط Firstham برای بررسی وضعیت فیلترینگ و پیدا کردن مسیر دسترسی بدون فیلتر به"
+            + " اینترنت.");
+    LinearLayout more = card();
+    title(more, "ارتباط با ما");
+    LinearLayout links = box(more, true, 0, 0);
+    btn(links, "تلگرام Firstham", SUB, () -> open("https://t.me/Firstham"));
+    btn(links, "GitHub", SUB, () -> open("https://github.com/hamvex/FilterTrack"));
+  }
+
+  void helpPage() {
+    Dialog d = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
+    LinearLayout pane = new LinearLayout(this);
+    pane.setLayoutDirection(1);
+    pane.setOrientation(1);
+    pane.setPadding(dp(14), dp(38), dp(14), dp(36));
+    pane.setBackgroundColor(BG);
+    LinearLayout top = box(pane, true, 0, 0);
+    weighted(txt(top, "فیلترترک چطور کار می‌کنه؟", 18, INK, true));
+    TextView close = txt(top, "بستن  ×", 14, MINT, true);
+    fixed(close);
+    close.setMinHeight(dp(46));
+    tap(close, d::dismiss);
+    ScrollView sv = new ScrollView(this);
+    pane.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+    LinearLayout content = new LinearLayout(this);
+    content.setOrientation(1);
+    sv.addView(content);
+    hint(
+        content,
+        "فیلترترک یه ابزار برای بررسی وضعیت فیلترینگ و پیدا کردن مسیر اتصال به اینترنت بدون"
+            + " فیلتره.");
+    hint(
+        content,
+        "گاهی با قطع و وصل شدن اینترنت سیم‌کارت و تغییر آی‌پی، ممکنه وضعیت دسترسی به سایت‌ها و"
+            + " سرویس‌های فیلترشده تغییر کنه.");
+    hint(
+        content,
+        "فیلترترک با روشن و خاموش کردن مکرر حالت پرواز، دریافت و بررسی آی‌پی و تست دسترسی به"
+            + " تلگرام، اینستاگرام و یوتیوب، به‌صورت خودکار دنبال یه مسیر اتصال موفق می‌گرده.");
+    hint(
+        content,
+        "این فرایند تا زمانی که یه اتصال موفق پیدا بشه یا خودت جست‌وجو رو متوقف کنی، ادامه پیدا"
+            + " می‌کنه.");
+    hint(
+        content,
+        "به‌محض پیدا شدن اتصال موفق، برنامه تغییرات شبکه رو متوقف می‌کنه تا اتصال فعلی حفظ بشه و از"
+            + " طریق اعلان، صدا و لرزش بهت اطلاع می‌ده.");
+    txt(
+        content,
+        "فیلترترک فیلترشکن نیست و پیدا شدن اتصال بدون فیلتر به شرایط شبکه و اپراتورت بستگی داره.",
+        14,
+        INK,
+        true);
+    txt(content, "⚠️ قبل از شروع جست‌وجو، فیلترشکن و پروکسی رو خاموش کن.", 14, AMBER, true);
+    String[][] items = {
+      {
+        "تست اتصال",
+        "برای بررسی همین لحظه، «تست اتصال» رو بزن. نتیجهٔ هر سایت رو توی دو ستون IPv4 و IPv6"
+            + " می‌بینی."
+      },
+      {
+        "پایش پیوسته",
+        "از «جست‌وجوی خودکار» گزینهٔ «پایش پیوسته» رو انتخاب کن. برنامه روی همون وای‌فای یا"
+            + " سیم‌کارت مرتب تست می‌گیره، بدون اینکه شبکه رو تغییر بده."
+      },
+      {
+        "حالت پرواز خودکار",
+        "اگه از اینترنت سیم‌کارت استفاده می‌کنی، این گزینه با کمک شیزوکو حالت پرواز رو روشن و خاموش"
+            + " می‌کنه و بعد از برگشت دیتا دوباره تست می‌گیره. در این فاصله هر دو سیم‌کارت موقتاً"
+            + " از دسترس خارج می‌شن."
+      },
+      {
+        "جست‌وجو کی متوقف می‌شه؟",
+        "توی جدول روی IPv4 یا IPv6 بزن. اگه مطمئن نیستی، با IPv4 شروع کن. وقتی هر سه سایت و حداقل"
+            + " یکی از دو سایت مرجع روی همون ستون پاسخ بدن، جست‌وجو متوقف می‌شه و اتصال فعلی حفظ"
+            + " می‌شه."
+      }
+    };
+    for (int i = 0; i < items.length; i++) {
+      LinearLayout c = box(content, false, CARD, 13);
+      txt(c, items[i][0], 16, MINT, true);
+      hint(c, items[i][1]);
+    }
+    hint(
+        content,
+        "برای توقف دستی از دکمهٔ توقف داخل برنامه یا اعلان استفاده کن. صدا و لرزش موقع موفقیت به"
+            + " تنظیمات اعلان گوشی بستگی دارن.");
+    btn(
+        pane,
+        "آموزش تصویری راه‌اندازی شیزوکو",
+        MINT,
+        () -> {
+          d.dismiss();
+          guide(0);
+        });
+    d.setContentView(pane);
+    d.show();
+  }
+
+  Bitmap illustrate(Bitmap src, int i, boolean permission) {
+    int[][] targets = {
+      {419, 431, 662, 515},
+      {254, 294, 592, 378},
+      {37, 112, 130, 179},
+      {234, 202, 674, 308},
+      {128, 158, 670, 267},
+      {422, 172, 667, 238},
+      {185, 123, 515, 190},
+      {32, 139, 677, 217},
+      {442, 514, 662, 599},
+      {37, 129, 671, 267},
+      {93, 540, 337, 622}
+    };
+    int[] t = permission ? new int[] {37, 300, 669, 431} : targets[i];
+    Bitmap out = Bitmap.createBitmap(709, i == 5 ? 365 : src.getHeight(), Bitmap.Config.ARGB_8888);
+    Canvas canvas = new Canvas(out);
+    canvas.drawColor(0xfffcfcff);
+    canvas.drawBitmap(src, 0, 0, null);
+    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    if (i == 5) {
+      p.setTextAlign(Paint.Align.RIGHT);
+      p.setColor(0xff222629);
+      p.setTextSize(39);
+      canvas.drawText("123456", 650, 219, p);
+      p.setTextSize(24);
+      canvas.drawText("نشانی IP و درگاه", 650, 282, p);
+      canvas.drawText("192.0.2.10:37211", 650, 331, p);
+    }
+    p.setColor(0xff00846d);
+    p.setStrokeWidth(5);
+    p.setStyle(Paint.Style.STROKE);
+    canvas.drawRoundRect(t[0], t[1], t[2], t[3], 17, 17, p);
+    int y = (t[1] + t[3]) / 2;
+    if (t[0] > 80) {
+      p.setStrokeCap(Paint.Cap.ROUND);
+      canvas.drawLine(t[0] - 68, y, t[0] - 12, y, p);
+      canvas.drawLine(t[0] - 29, y - 14, t[0] - 12, y, p);
+      canvas.drawLine(t[0] - 29, y + 14, t[0] - 12, y, p);
+    }
+    return out;
+  }
+
+  void guide(int step) {
+    String[] names = {
+      "دانلود و نصب Shizuku",
+      "فعال کردن گزینه‌های توسعه‌دهنده",
+      "شروع جفت‌سازی",
+      "اشکال‌زدایی بی‌سیم",
+      "گرفتن کد شش‌رقمی",
+      "وارد کردن کد در اعلان",
+      "راه‌اندازی شیزوکو",
+      "برگشت به فیلترترک و شروع جست‌وجو"
+    };
+    Dialog d = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
+    LinearLayout wrap = new LinearLayout(this);
+    wrap.setOrientation(1);
+    wrap.setLayoutDirection(1);
+    wrap.setBackgroundColor(BG);
+    wrap.setPadding(dp(16), dp(12), dp(16), dp(16));
+    LinearLayout bar = box(wrap, true, 0, 0);
+    weighted(txt(bar, "پرواز خودکار   /   " + num(step + 1) + " از ۸", 14, MINT, true));
+    TextView close = txt(bar, "بستن  ×", 14, DIM, true);
+    fixed(close);
+    close.setMinHeight(dp(44));
+    tap(close, d::dismiss);
+    LinearLayout track = box(wrap, true, 0, 0);
+    for (int j = 0; j < 8; j++) {
+      View v = new View(this);
+      v.setBackground(shape(j <= step ? MINT : SUB, 3));
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(4), 1);
+      lp.setMarginEnd(dp(4));
+      track.addView(v, lp);
+    }
+    ScrollView sv = new ScrollView(this);
+    wrap.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+    LinearLayout page = new LinearLayout(this);
+    page.setOrientation(1);
+    sv.addView(page);
+    LinearLayout c = box(page, false, CARD, 16);
+    txt(c, names[step], 19, INK, true);
+    Runnable launch =
+        () -> {
+          try {
+            startActivity(
+                getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api"));
+          } catch (Exception e) {
+            toast("شیزوکو رو از فهرست برنامه‌ها باز کن.");
+          }
+        };
+    switch (step) {
+      case 0:
+        txt(c, "نصب و جفت‌سازی رو معمولاً فقط یک بار انجام می‌دی.", 15, MINT, true);
+        hint(
+            c,
+            "بعد از خاموش و روشن کردن گوشی، معمولاً کافیه شیزوکو رو دوباره از مرحلهٔ ۷ راه‌اندازی"
+                + " کنی.");
+        hint(
+            c,
+            "برای تغییر خودکار حالت پرواز به شیزوکو نیاز داری. تست معمولی و پایش پیوسته بدون شیزوکو"
+                + " هم کار می‌کنن.");
+        txt(c, "یکی از این راه‌ها رو برای نصب انتخاب کن.", 14, MINT, true);
+        btn(
+            c,
+            "▶   دانلود از Google Play",
+            SUB,
+            () -> open("https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api"));
+        btn(
+            c,
+            "↓   دریافت APK از GitHub",
+            SUB,
+            () -> open("https://github.com/RikkaApps/Shizuku/releases/latest"));
+        btn(c, "↗   سایت رسمی Shizuku", SUB, () -> open("https://shizuku.rikka.app/download/"));
+        hint(c, "در GitHub بخش Assets رو باز کن و فایل با پسوند apk رو بگیر.");
+        txt(
+            c,
+            "این آموزش برای اندروید ۱۱ به بالاست. تصاویر مربوط به سامسونگ هستن.",
+            13,
+            AMBER,
+            false);
+        btn(
+            c,
+            "راهنمای رسمی برای نسخه‌های دیگه",
+            SUB,
+            () -> open("https://shizuku.rikka.app/guide/setup/"));
+        break;
+      case 1:
+        hint(
+            c,
+            "در سامسونگ برو به تنظیمات، درباره تلفن، اطلاعات نرم‌افزار. روی «شماره ساخت» (Build"
+                + " number) هفت بار پشت سر هم بزن. اگه گوشی رمز خواست، رمز قفل صفحه رو همون‌جا وارد"
+                + " کن.");
+        hint(c, "برگرد به آخر تنظیمات و «گزینه‌های تهیه‌کننده» یا Developer options رو باز کن.");
+        shot(c, 2, "کلید بالای صفحه باید روشن باشه");
+        break;
+      case 2:
+        hint(
+            c,
+            "به یه وای‌فای مطمئن یا هات‌اسپات یه گوشی دیگه وصل شو. وای‌فای فقط برای راه‌اندازی"
+                + " شیزوکو لازمه. تا پایان مرحلهٔ ۷ وصل بمون.\n\n"
+                + "شیزوکو رو باز کن و در قسمت شروع از طریق اشکال‌زدایی بی‌سیم، روی «مرتبط کردن»"
+                + " (Pairing) بزن.");
+        shot(c, 0, "مرتبط کردن");
+        hint(c, "اجازهٔ نمایش اعلان‌ها رو بده. بعد دکمهٔ زیر رو بزن تا تنظیمات گوشی باز بشه.");
+        shot(c, 1, "گزینه‌های توسعه‌دهنده");
+        btn(c, "باز کردن Shizuku", SUB, launch);
+        break;
+      case 3:
+        hint(
+            c,
+            "در تنظیمات توسعه‌دهنده پایین برو. «اشکال‌زدایی بی‌سیم» (Wireless debugging) رو روشن"
+                + " کن. فقط روی شبکه‌ای که بهش اعتماد داری اجازه بده.");
+        shot(c, 3, "روی نوشتهٔ سمت راست بزن");
+        txt(
+            c,
+            "فقط روشن کردن کلید کافی نیست. روی اسم گزینه بزن تا صفحهٔ بعد باز بشه.",
+            14,
+            AMBER,
+            true);
+        btn(
+            c,
+            "باز کردن گزینه‌های توسعه‌دهنده",
+            SUB,
+            () -> {
+              try {
+                startActivity(
+                    new Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+              } catch (Exception e) {
+                toast("از تنظیمات گوشی وارد شو.");
+              }
+            });
+        break;
+      case 4:
+        hint(c, "گزینهٔ جفت کردن با کد (Pair device with pairing code) رو بزن.");
+        shot(c, 4, "جفت کردن دستگاه با کد");
+        shot(c, 5, "کد روی گوشی خودت رو بخون");
+        txt(
+            c,
+            "این عددها نمونه‌ان. فقط کد شش‌رقمی گوشی خودت رو لازم داری. پنجره رو نبند.",
+            14,
+            AMBER,
+            false);
+        break;
+      case 5:
+        hint(c, "از بالای صفحه بکش پایین. روی «وارد کردن رمز مرتبط‌سازی» در اعلان Shizuku بزن.");
+        shot(c, 6, "اعلان شیزوکو");
+        hint(c, "همون کد شش‌رقمی رو اینجا بنویس و «ارسال» رو بزن.");
+        shot(c, 7, "ورود کد و ارسال");
+        txt(
+            c,
+            "اعلان نیومد؟ مجوز اعلان شیزوکو و اتصال وای‌فای رو بررسی کن و دوباره کد بگیر.",
+            13,
+            AMBER,
+            false);
+        break;
+      case 6:
+        hint(
+            c,
+            "بعد از جفت‌سازی به صفحهٔ اصلی شیزوکو برگرد و روی «راه‌اندازی» (Start) در قسمت بی‌سیم"
+                + " بزن.");
+        shot(c, 8, "راه‌اندازی");
+        txt(c, "✓ باید پیام «در حال اجرا است» رو ببینی.", 14, MINT, true);
+        shot(c, 9, "وضعیت اجرا و برنامه‌های مجاز");
+        hint(
+            c,
+            "اگه روی جست‌وجو موند، از دکمهٔ زیر وارد تنظیمات شو و اشکال‌زدایی بی‌سیم رو یک بار"
+                + " خاموش و روشن کن.");
+        shot(c, 10, "گزینه‌های توسعه‌دهنده");
+        btn(c, "باز کردن Shizuku", SUB, launch);
+        break;
+      case 7:
+        hint(
+            c,
+            "داخل شیزوکو بخش «برنامه‌های مجاز» رو باز کن و FilterTrack رو فعال کن. اگه اسمش نبود،"
+                + " از داخل فیلترترک درخواست اجازه بده.");
+        shot(c, 9, "برنامه‌های مجاز");
+        btn(c, "باز کردن Shizuku", SUB, launch);
+        txt(c, "حالا برگرد به فیلترترک", 16, MINT, true);
+        hint(
+            c,
+            "۱. وارد FilterTrack شو و «برگشت به خانه» رو بزن.\n\n"
+                + "۲. از بالای صفحه بکش پایین، وای‌فای رو خاموش کن و دادهٔ همراه رو روشن کن. صبر کن"
+                + " تا اینترنت سیم‌کارت وصل بشه.\n\n"
+                + "۳. فیلترشکن و پروکسی رو خاموش کن.\n\n"
+                + "۴. روی «جست‌وجوی خودکار» بزن و «حالت پرواز خودکار با Shizuku» رو انتخاب کن.\n\n"
+                + "۵. اگه درخواست دسترسی اومد، بررسی و تأییدش کن. مجوز تلفن برای بررسی تماس فعاله."
+                + " بعد شروع جست‌وجو رو تأیید کن.");
+        txt(
+            c,
+            "حالت پرواز هر دو سیم‌کارت رو موقتاً قطع می‌کنه. فقط اگه به برنامه اعتماد داری دسترسی"
+                + " شیزوکو رو بده.",
+            14,
+            AMBER,
+            true);
+        hint(
+            c,
+            "بعد از ری‌استارت گوشی، مرحلهٔ راه‌اندازی رو تکرار کن. وقتی دیگه نیازی نداری، دسترسی رو"
+                + " لغو و اشکال‌زدایی بی‌سیم رو خاموش کن.");
+        break;
+    }
+    LinearLayout nav = box(wrap, true, 0, 0);
+    if (step > 0)
+      btn(
+          nav,
+          "قبلی",
+          SUB,
+          () -> {
+            d.dismiss();
+            guide(step - 1);
+          });
+    btn(
+        nav,
+        step == 0 ? "نصب کردم، مرحله بعد" : step == 7 ? "برگشت به خانه" : "مرحله بعد",
+        MINT,
+        () -> {
+          d.dismiss();
+          if (step < 7) guide(step + 1);
+          else go(0);
+        });
+    d.setContentView(wrap);
+    d.show();
+    wrap.setOnApplyWindowInsetsListener(
+        (v, in) -> {
+          v.setPadding(
+              dp(16),
+              dp(12) + in.getSystemWindowInsetTop(),
+              dp(16),
+              dp(16) + in.getSystemWindowInsetBottom());
+          return in;
+        });
+    wrap.requestApplyInsets();
+    page.setAlpha(0);
+    page.animate().alpha(1).setDuration(170).start();
+  }
+
+  void shot(LinearLayout c, int i, String label) {
+    try (InputStream stream = getAssets().open("steps/" + i + ".png")) {
+      Bitmap b = illustrate(BitmapFactory.decodeStream(stream), i, label.equals("برنامه‌های مجاز"));
+      txt(c, "↓  " + label, 13, MINT, true);
+      ImageView iv = new ImageView(this);
+      iv.setAdjustViewBounds(true);
+      iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      iv.setImageBitmap(b);
+      iv.setContentDescription(label);
+      iv.setBackground(shape(MINT, 10));
+      iv.setPadding(4, 4, 4, 4);
+      iv.setClipToOutline(true);
+      c.addView(iv, -1, -2);
+      tap(
+          iv,
+          () -> {
+            Dialog full = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
+            FrameLayout frame = new FrameLayout(this);
+            frame.setBackgroundColor(BG);
+            ScrollView vertical = new ScrollView(this);
+            HorizontalScrollView horizontal = new HorizontalScrollView(this);
+            ImageView big = new ImageView(this);
+            big.setImageBitmap(b);
+            big.setAdjustViewBounds(true);
+            int w = getResources().getDisplayMetrics().widthPixels;
+            horizontal.addView(big, w, -2);
+            vertical.addView(horizontal, -1, -2);
+            frame.addView(vertical, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+            TextView exit = new TextView(this);
+            exit.setText("بستن  ×     |     برای زوم روی عکس بزن");
+            exit.setTextColor(MINT);
+            exit.setGravity(17);
+            exit.setBackgroundColor(CARD);
+            exit.setOnClickListener(v -> full.dismiss());
+            frame.setPadding(0, dp(38), 0, dp(38));
+            vertical.setPadding(0, dp(50), 0, dp(50));
+            frame.addView(exit, -1, dp(48));
+            big.setOnClickListener(
+                v -> {
+                  ViewGroup.LayoutParams lp = big.getLayoutParams();
+                  lp.width = lp.width == w ? w * 2 : w;
+                  big.setLayoutParams(lp);
+                });
+            full.setContentView(frame);
+            full.show();
+          });
+    } catch (IOException e) {
+      hint(c, label);
+    }
   }
 }

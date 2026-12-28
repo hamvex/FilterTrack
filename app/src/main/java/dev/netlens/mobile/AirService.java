@@ -19,7 +19,7 @@ public final class AirService extends Binder implements RadioCycle.Radio {
     }
     if (code != FIRST_CALL_TRANSACTION) return super.onTransact(code, data, reply, flags);
     data.enforceInterface(TOKEN);
-    int result = RadioCycle.run(this);
+    int result = RadioCycle.run(this, data.dataAvail() >= 4 ? data.readInt() : 1100);
     reply.writeNoException();
     reply.writeInt(result);
     return true;
