@@ -1,0 +1,45 @@
+name: Publish FilterTrack 1.3.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.3.0.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: filtertrack-release-1.3.0
+
+jobs:
+  publish:
+    if: github.repository == 'hamvex/FilterTrack' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_REPO: hamvex/FilterTrack
+      SOURCE: a070454c686471c2b6589193f9b26da3fee6e548
+      DOWNLOADS: 11a1f8b66a5cc30f152f518809d17de24b71a5c2
+    steps:
+      - name: Verify signed packages against the original checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in FilterTrack-1.3.0.apk FilterTrack-Install-1.3.0.zip SHA256SUMS.txt; do
+            curl --fail --location --silent --show-error --retry 3 "https://raw.githubusercontent.com/$GH_REPO/$DOWNLOADS/$file" -o "$file"
+          done
+          echo "5aad2b4941e0554de3f8e069abdc77970fc3c6bac404d7c237249f72bcd248a6  FilterTrack-1.3.0.apk" | sha256sum -c -
+          echo "dc4dbf093bc1c9f98822d2e99f163f6c848d6a2dd7bf6d6c0a23f3f42217ce45  FilterTrack-Install-1.3.0.zip" | sha256sum -c -
+          sha256sum -c SHA256SUMS.txt
+          unzip -p FilterTrack-Install-1.3.0.zip FilterTrack-1.3.0.apk | cmp - FilterTrack-1.3.0.apk
+          curl --fail --location --silent --show-error --retry 3 "https://raw.githubusercontent.com/$GH_REPO/$SOURCE/CHANGELOG.md" -o NOTES.md
+      - name: Create the release for the reviewed source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.3.0 --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release already exists. No changes made."
+            exit 0
+          fi
+          gh release create v1.3.0 --repo "$GH_REPO" --target "$SOURCE" \
+            --title "FilterTrack 1.3.0" --notes-file NOTES.md \
+            FilterTrack-1.3.0.apk FilterTrack-Install-1.3.0.zip SHA256SUMS.txt
