@@ -6,7 +6,6 @@
   <a href="https://github.com/hamvex/FilterTrack/releases/download/v1.3.0/FilterTrack-1.3.0.apk"><strong>دانلود مستقیم برای اندروید ↓</strong></a>
   &nbsp; · &nbsp; <a href="https://github.com/hamvex/FilterTrack/releases/tag/v1.3.0">نسخهٔ ۱.۳.۰</a>
   &nbsp; · &nbsp; <a href="docs/README.fa.md">راهنمای فارسی</a>
-  &nbsp; · &nbsp; <a href="docs/Shizuku.fa.md">آموزش تصویری Shizuku</a>
   &nbsp; · &nbsp; <a href="docs/README.en.md">English &amp; build</a>
 </p>
 
