@@ -4,7 +4,7 @@
 
 FilterTrack checks whether three websites respond over mobile data. It compares IPv4 and IPv6, keeps a local history and explains where a request stopped. A failed request alone does not establish censorship. FilterTrack does not create a VPN. Only the explicitly confirmed airplane-mode feature changes radio state.
 
-[فارسی](../README.md) · [Download v1.3.0](https://github.com/hamvex/FilterTrack/tree/downloads) · [Privacy and methodology](privacy.md)
+[فارسی](../README.md) · [Download v1.3.0](https://github.com/hamvex/FilterTrack/releases/tag/v1.3.0) · [Privacy and methodology](privacy.md)
 
 <p align="center">
 <img src="home.png" width="31%" alt="Test results and interactive history chart">

@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hamvex/FilterTrack/raw/refs/heads/downloads/FilterTrack-1.3.0.apk"><strong>دانلود مستقیم برای اندروید ↓</strong></a>
-  &nbsp; · &nbsp; <a href="https://github.com/hamvex/FilterTrack/tree/downloads">نسخهٔ ۱.۳.۰</a>
+  <a href="https://github.com/hamvex/FilterTrack/releases/download/v1.3.0/FilterTrack-1.3.0.apk"><strong>دانلود مستقیم برای اندروید ↓</strong></a>
+  &nbsp; · &nbsp; <a href="https://github.com/hamvex/FilterTrack/releases/tag/v1.3.0">نسخهٔ ۱.۳.۰</a>
   &nbsp; · &nbsp; <a href="docs/README.fa.md">راهنمای فارسی</a>
   &nbsp; · &nbsp; <a href="docs/README.en.md">English &amp; build</a>
 </p>
@@ -28,7 +28,7 @@
 
 ## اولین تست
 
-۱. فایل APK رو از بالای صفحه بگیر و نصب کن. اگه دانلود مستقیم مشکل داشت، [فایل زیپ](https://github.com/hamvex/FilterTrack/raw/refs/heads/downloads/FilterTrack-Install-1.3.0.zip) رو بگیر و از حالت فشرده خارج کن.
+۱. فایل APK رو از بالای صفحه بگیر و نصب کن. اگه دانلود مستقیم مشکل داشت، [فایل زیپ](https://github.com/hamvex/FilterTrack/releases/download/v1.3.0/FilterTrack-Install-1.3.0.zip) رو بگیر و از حالت فشرده خارج کن.
 
 ۲. وای‌فای و VPN رو خاموش کن و دیتای سیم‌کارت رو روشن کن. برای تست معمولی به روت، Shizuku یا مجوز مکان و تلفن نیازی نداری.
 
