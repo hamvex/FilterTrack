@@ -1,7 +1,8 @@
 <p align="center"><img src="docs/banner.png" width="100%" alt="FilterTrack · Firstham"></p>
 
 <p align="center">
-  <a href="https://github.com/hamvex/FilterTrack/raw/refs/heads/main/downloads/FilterTrack-1.4.6.apk"><strong>دانلود مستقیم فیلترترک ۱.۴.۶ برای اندروید</strong></a>
+  <a href="https://github.com/hamvex/FilterTrack/releases/download/v1.4.6/FilterTrack-1.4.6.apk"><strong>دانلود مستقیم فیلترترک ۱.۴.۶ برای اندروید</strong></a>
+  &nbsp; · &nbsp; <a href="https://github.com/hamvex/FilterTrack/releases/tag/v1.4.6">صفحهٔ انتشار</a>
   &nbsp; · &nbsp; <a href="docs/README.fa.md">راهنمای فارسی</a>
   &nbsp; · &nbsp; <a href="docs/README.en.md">English &amp; build</a>
   &nbsp; · &nbsp; <a href="https://t.me/Firstham">Firstham</a>
