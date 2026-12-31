@@ -1,3 +1,9 @@
+# 1.5.2 — Clarify SIM switching and Shizuku guide menu labels
+
+# 1.5.1 — Return to the original data SIM before testing. Removed data toggling.
+
+# 1.5.0 — Experimental SIM switching and mobile data cycling with Shizuku
+
 # 1.4.6 — Expanded Persian overview of automatic connection search
 
 # 1.4.5 — Expanded illustrated setup, zoomable screenshots and revised Persian help

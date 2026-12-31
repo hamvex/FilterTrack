@@ -1,4 +1,4 @@
-# Build FilterTrack 1.4.6
+# Build FilterTrack 1.5.2
 
 The Java app uses SDK 35. The Shizuku API client is bundled. The Shizuku service is optional. Its application ID remains `dev.netlens.mobile` for continuity with the NetLens test builds. A matching signing certificate is also required to update an existing installation. The private signing key and local reports are intentionally excluded.
 

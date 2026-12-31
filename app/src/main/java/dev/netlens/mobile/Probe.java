@@ -100,7 +100,7 @@ final class Probe {
           String req =
               "GET / HTTP/1.1\r\nHost: "
                   + host
-                  + "\r\nUser-Agent: FilterTrack/1.4.6\r\nAccept: */*\r\nConnection: close\r\n\r\n";
+                  + "\r\nUser-Agent: FilterTrack/1.5.2\r\nAccept: */*\r\nConnection: close\r\n\r\n";
           t = ms();
           tls.getOutputStream().write(req.getBytes(StandardCharsets.US_ASCII));
           tls.getOutputStream().flush();

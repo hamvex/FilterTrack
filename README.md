@@ -1,8 +1,8 @@
 <p align="center"><img src="docs/banner.png" width="100%" alt="FilterTrack · Firstham"></p>
 
 <p align="center">
-  <a href="https://github.com/hamvex/FilterTrack/releases/download/v1.4.6/FilterTrack-1.4.6.apk"><strong>دانلود مستقیم فیلترترک ۱.۴.۶ برای اندروید</strong></a>
-  &nbsp; · &nbsp; <a href="https://github.com/hamvex/FilterTrack/releases/tag/v1.4.6">صفحهٔ انتشار</a>
+  <a href="https://github.com/hamvex/FilterTrack/releases/download/v1.5.2/FilterTrack-1.5.2.apk"><strong>دانلود مستقیم فیلترترک ۱.۵.۲ برای اندروید</strong></a>
+  &nbsp; · &nbsp; <a href="https://github.com/hamvex/FilterTrack/releases/tag/v1.5.2">صفحهٔ انتشار</a>
   &nbsp; · &nbsp; <a href="docs/README.fa.md">راهنمای فارسی</a>
   &nbsp; · &nbsp; <a href="docs/README.en.md">English &amp; build</a>
   &nbsp; · &nbsp; <a href="https://t.me/Firstham">Firstham</a>
@@ -31,10 +31,11 @@
 
 ۲. روی **تست اتصال** بزن. نتیجهٔ هر سایت رو توی هر دو ستون می‌بینی. برای انتخاب معیار جست‌وجو، روی عنوان IPv4 یا IPv6 بزن.
 
-۳. برای تست‌های متوالی، **جست‌وجوی خودکار** رو باز کن و یکی از این دو روش رو انتخاب کن.
+۳. برای تست‌های متوالی، **جست‌وجوی خودکار** رو باز کن و یکی از این سه روش رو انتخاب کن.
 
 - **پایش پیوسته** روی همون اتصال فعلی تست می‌گیره. برای بررسی وای‌فای یا سیم‌کارت به شیزوکو نیازی نداری.
 - **حالت پرواز خودکار** با کمک شیزوکو، اتصال سیم‌کارت رو قطع و وصل می‌کنه. بعد از برگشت دیتا، برنامه سایت‌ها رو دوباره تست می‌کنه و در صورت فعال بودن ثبت آی‌پی، نشانی عمومی رو هم بررسی می‌کنه. اگه نتیجه نامشخص باشه، یک بار دیگه روی همون اتصال تست می‌گیره.
+- **سوییچ خودکار اینترنت بین سیم‌کارت‌ها با Shizuku (آزمایشی)** اینترنت رو لحظه‌ای به خط دوم می‌بره و به خط اولیه برمی‌گردونه. تست فقط بعد از پایدار شدن خط اولیه انجام می‌شه. احتمال مصرف دیتا یا هزینهٔ رومینگ روی خط دوم وجود داره.
 
 وقتی هر سه سایت و حداقل یک سایت مرجع روی نسخهٔ انتخابی IP پاسخ موفق بدن، جست‌وجو متوقف می‌شه. از داخل برنامه یا اعلان هم می‌تونی جست‌وجو رو متوقف کنی.
 
@@ -59,10 +60,11 @@
 </div>
 
 <details>
-<summary>APK · SHA-256 · v1.4.6</summary>
+<summary>APK · SHA-256 · v1.5.2</summary>
 
 ```text
-8c143fb563542d4874ee52a5d4e423d20f354ae0acbf821dd25770966d98b0e7
+ac5be471353bab68910cf63e23fe4d4d8de826feb99764b51a89997b17893ed8
 ```
 
 </details>
+

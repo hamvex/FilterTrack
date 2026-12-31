@@ -19,10 +19,51 @@ public final class AirService extends Binder implements RadioCycle.Radio {
     }
     if (code != FIRST_CALL_TRANSACTION) return super.onTransact(code, data, reply, flags);
     data.enforceInterface(TOKEN);
-    int result = RadioCycle.run(this, data.dataAvail() >= 4 ? data.readInt() : 1100);
+    int duration = data.readInt(),
+        method = data.readInt(),
+        from = data.readInt(),
+        to = data.readInt();
+    int result = 0;
+    if (method == 1) result = RadioCycle.run(this, duration);
+    else if (method == 2 && from >= 0 && to >= 0 && from != to) result = switchTo(from, to);
     reply.writeNoException();
     reply.writeInt(result);
     return true;
+  }
+
+  private int switchTo(int from, int to) {
+    try {
+      Class<?> sm = Class.forName("android.os.ServiceManager");
+      Object binder = sm.getMethod("getService", String.class).invoke(null, "isub");
+      Class<?> api = Class.forName("com.android.internal.telephony.ISub");
+      Object sub =
+          Class.forName(api.getName() + "$Stub")
+              .getMethod("asInterface", IBinder.class)
+              .invoke(null, binder);
+      return SimCycle.roundTrip(
+          new SimCycle.Line() {
+            public int selected() throws Exception {
+              return (Integer) api.getMethod("getDefaultDataSubId").invoke(sub);
+            }
+
+            public void select(int id) throws Exception {
+              api.getMethod("setDefaultDataSubId", int.class).invoke(sub, id);
+            }
+
+            public boolean active(int id) {
+              return Build.VERSION.SDK_INT >= 30
+                  && android.telephony.SubscriptionManager.getActiveDataSubscriptionId() == id;
+            }
+
+            public void pause(int ms) {
+              SystemClock.sleep(ms);
+            }
+          },
+          from,
+          to);
+    } catch (Exception | LinkageError failure) {
+      return 0;
+    }
   }
 
   private String run(String... command) {

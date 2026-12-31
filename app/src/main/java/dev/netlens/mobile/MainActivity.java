@@ -238,6 +238,8 @@ public final class MainActivity extends Activity {
     }
   }
 
+  int method = 1, target = -1;
+
   void choose(boolean flight) {
     air = flight;
     if (Build.VERSION.SDK_INT >= 33
@@ -282,6 +284,8 @@ public final class MainActivity extends Activity {
               .setAction("start")
               .putExtra("ip", Monitor.family)
               .putExtra("once", once)
+              .putExtra("target", target)
+              .putExtra("method", method)
               .putExtra("air", flight));
     } catch (Exception e) {
       toast("شروع پایش ممکن نشد.");
@@ -628,7 +632,7 @@ public final class MainActivity extends Activity {
     if (r.has("attempt"))
       info += "\nتلاش " + num(r.optLong("attempt")) + "   ·   IPv" + r.optInt("family");
     if (r.optLong("recovery") > 0)
-      info += "\nاز پایان پرواز تا تست بعدی   " + r.optLong("recovery") + " ms";
+      info += "\nاز تغییر شبکه تا تست بعدی   " + r.optLong("recovery") + " ms";
     if (r.has("dbm")) info += "\nقدرت سیگنال   " + r.optInt("dbm") + " dBm";
     hint(c, info);
     StringBuilder report = new StringBuilder(network(r) + "\n" + info + "\n");
@@ -991,11 +995,20 @@ public final class MainActivity extends Activity {
                       new String[] {
                         "پایش پیوسته بدون تغییر شبکه",
                         "حالت پرواز خودکار با Shizuku",
-                        "آموزش تصویری شیزوکو"
+                        "سوییچ خودکار اینترنت بین سیم‌کارت‌ها با Shizuku",
+                        "آموزش تصویری فعال کردن Shizuku"
                       },
                       (d, i) -> {
-                        if (i == 2) guide(0);
-                        else choose(i == 1);
+                        if (i == 3) guide(0);
+                        else {
+                          method = i;
+                          target =
+                              i == 2
+                                  ? android.telephony.SubscriptionManager
+                                      .getDefaultDataSubscriptionId()
+                                  : -1;
+                          choose(i > 0);
+                        }
                       })
                   .show());
     }
@@ -1075,7 +1088,7 @@ public final class MainActivity extends Activity {
 
   void about() {
     LinearLayout top = card();
-    title(top, "FilterTrack   ·   1.4.6");
+    title(top, "FilterTrack   ·   1.5.2");
     hint(
         top,
         "ساخته شده توسط Firstham برای بررسی وضعیت فیلترینگ و پیدا کردن مسیر دسترسی بدون فیلتر به"
@@ -1148,6 +1161,12 @@ public final class MainActivity extends Activity {
         "اگه از اینترنت سیم‌کارت استفاده می‌کنی، این گزینه با کمک شیزوکو حالت پرواز رو روشن و خاموش"
             + " می‌کنه و بعد از برگشت دیتا دوباره تست می‌گیره. در این فاصله هر دو سیم‌کارت موقتاً"
             + " از دسترس خارج می‌شن."
+      },
+      {
+        "سوییچ سریع سیم‌کارت",
+        "خطی که موقع انتخاب این گزینه اینترنتش فعاله، هدف جست‌وجو می‌مونه. شیزوکو موقتاً به خط دوم"
+            + " می‌ره و سریع برمی‌گرده. تست فقط بعد از پایدار شدن اینترنت خط اصلی انجام می‌شه."
+            + " ممکنه برنامه‌های دیگه از خط دوم اینترنت مصرف کنن."
       },
       {
         "جست‌وجو کی متوقف می‌شه؟",
@@ -1238,7 +1257,7 @@ public final class MainActivity extends Activity {
     wrap.setBackgroundColor(BG);
     wrap.setPadding(dp(16), dp(12), dp(16), dp(16));
     LinearLayout bar = box(wrap, true, 0, 0);
-    weighted(txt(bar, "پرواز خودکار   /   " + num(step + 1) + " از ۸", 14, MINT, true));
+    weighted(txt(bar, "شیزوکو   /   " + num(step + 1) + " از ۸", 14, MINT, true));
     TextView close = txt(bar, "بستن  ×", 14, DIM, true);
     fixed(close);
     close.setMinHeight(dp(44));
@@ -1276,7 +1295,7 @@ public final class MainActivity extends Activity {
                 + " کنی.");
         hint(
             c,
-            "برای تغییر خودکار حالت پرواز به شیزوکو نیاز داری. تست معمولی و پایش پیوسته بدون شیزوکو"
+            "برای تغییر خودکار شبکه به شیزوکو نیاز داری. تست معمولی و پایش پیوسته بدون شیزوکو"
                 + " هم کار می‌کنن.");
         txt(c, "یکی از این راه‌ها رو برای نصب انتخاب کن.", 14, MINT, true);
         btn(
