@@ -1,0 +1,50 @@
+name: Rename FilterTrack release to 1.6
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/rename-filtertrack-16.yml']
+permissions:
+  contents: write
+jobs:
+  rename:
+    if: github.repository == 'hamvex/FilterTrack'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: downloads/1.6
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Verify signature and version and package the installation files
+        run: |
+          set -euo pipefail
+          echo '7f313fce97fba2a29ac74fcdbce7fbbb5910d77b140565ce48ef862493119cfb  FilterTrack-1.6.apk' | sha256sum -c -
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/apksigner" verify --print-certs FilterTrack-1.6.apk > "$RUNNER_TEMP/certs.txt"
+          grep -Fi 'certificate SHA-256 digest: 91b493a7dfcd9965c3f8de28395deec7f971081977a63224868b33c3b5bd447f' "$RUNNER_TEMP/certs.txt"
+          "$bt/aapt2" dump badging FilterTrack-1.6.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='dev.netlens.mobile.preview6' versionCode='27' versionName='1.6'" "$RUNNER_TEMP/badging.txt"
+          zip -X -q FilterTrack-1.6.zip FilterTrack-1.6.apk
+          unzip -p FilterTrack-1.6.zip FilterTrack-1.6.apk | cmp - FilterTrack-1.6.apk
+          sha256sum FilterTrack-1.6.apk FilterTrack-1.6.zip > SHA256SUMS
+      - name: Rename only the requested release and replace its two installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rel="repos/$GITHUB_REPOSITORY/releases/506447508"
+          gh api "$rel" > "$RUNNER_TEMP/old.json"
+          jq -e '.tag_name=="v1.5.2-preview14" and .prerelease and (.draft|not) and ([.assets[].id]|sort)==[983611812,983611814,983611826]' "$RUNNER_TEMP/old.json"
+          gh release upload v1.5.2-preview14 FilterTrack-1.6.apk FilterTrack-1.6.zip
+          gh api "$rel" > "$RUNNER_TEMP/check.json"
+          for file in FilterTrack-1.6.apk FilterTrack-1.6.zip; do
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg file "$file" --arg digest "sha256:$digest" 'any(.assets[]; .name==$file and .digest==$digest and .state=="uploaded")' "$RUNNER_TEMP/check.json"
+          done
+          gh api --method PATCH "$rel" -f tag_name=1.6 -f name=1.6 -f target_commitish="$GITHUB_SHA" -f body="$(cat NOTES.md)" -F prerelease=true -f make_latest=false --jq '.html_url'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/1.6" --jq .id)" = 506447508
+          gh release upload 1.6 SHA256SUMS --clobber
+          gh release delete-asset 1.6 FilterTrack-1.5.2-preview14.apk --yes
+          gh release delete-asset 1.6 FT14.zip --yes
