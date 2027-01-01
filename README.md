@@ -8,6 +8,11 @@
   &nbsp; · &nbsp; <a href="https://t.me/Firstham">Firstham</a>
 </p>
 
+<p align="center" dir="rtl">
+  <a href="https://github.com/hamvex/FilterTrack/releases/tag/v1.5.2-preview14">نسخهٔ آزمایشی ۱.۵.۲ · پیش‌نمایش ۱۴</a>
+  &nbsp; · &nbsp; نصب جداگانه کنار نسخهٔ پایدار
+</p>
+
 <div dir="rtl">
 
 ## فیلترترک چطور کار می‌کنه؟
