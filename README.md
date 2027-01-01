@@ -9,7 +9,7 @@
 </p>
 
 <p align="center" dir="rtl">
-  <a href="https://github.com/hamvex/FilterTrack/releases/tag/v1.5.2-preview14">نسخهٔ آزمایشی ۱.۵.۲ · پیش‌نمایش ۱۴</a>
+  <a href="https://github.com/hamvex/FilterTrack/releases/tag/1.6">1.6</a> &nbsp; · &nbsp; <a href="https://github.com/hamvex/FilterTrack/releases/download/1.6/FilterTrack-1.6.apk">دانلود APK</a> &nbsp; · &nbsp; <a href="https://github.com/hamvex/FilterTrack/releases/download/1.6/FilterTrack-1.6.zip">دانلود ZIP</a>
   &nbsp; · &nbsp; نصب جداگانه کنار نسخهٔ پایدار
 </p>
 
